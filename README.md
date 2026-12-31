@@ -7,7 +7,8 @@ A standalone browser edition. Import a screenshot or build a hive by hand, revie
 1. Open Hive View and move the pointer away. Capture all five columns, including the level numbers and bottom row. Use a full-resolution PNG when possible.
 2. Paste, drop or select the screenshot. Compare the slot count with your hive. If the grid is wrong, try a closer crop with all edges visible or enter the hive manually.
 3. Select pale red cells with a red **?** to confirm or correct the guessed bee. Unconfirmed cells are excluded from planning. Check gifted status and active outlines, and set mutations manually.
-4. Keep active combos reserved or release their bees. Add available combos to see the swap plan. Perform swaps yourself in game.
+4. Open the catalog to see each combo’s discovery reward and effects. Search by reward name (for example, `Atomic Treat`) in the catalog or while planning swaps. Hover over or focus a combo’s **?** for a quick preview.
+5. Keep active combos reserved or release their bees. Add available combos to see the swap plan. Perform swaps yourself in game.
 
 Screenshots are processed in the browser. The app does not upload images, control Roblox or save the session across reloads. It compares 46 reference faces at multiple positions and scales. Compression, effects, covered faces and similar colors can cause errors even without a warning. A screenshot may not show enough information to resolve a gifted border.
 

@@ -57,7 +57,7 @@ const canvas = (w, h) => {
 };
 const bytes = new TextEncoder(),
   decode = new TextDecoder();
-let wasm, refs, faces, combos, bonuses;
+let wasm, refs, faces, combos, bonuses, rewards;
 function call(data, w = 0, h = 0) {
   const p = wasm.input(data.length);
   new Uint8Array(wasm.memory.buffer, p, data.length).set(data);
@@ -73,18 +73,20 @@ async function setup() {
     if (!r.ok) throw Error(f);
     return r.json();
   };
-  const [module, f, c, b] = await Promise.all([
+  const [module, f, c, b, r] = await Promise.all([
     fetch("core.wasm")
       .then((r) => r.arrayBuffer())
       .then((a) => WebAssembly.instantiate(a)),
     read("faces.json"),
     read("combos.json"),
     read("bonuses.json"),
+    read("rewards.json"),
   ]);
   wasm = module.instance.exports;
   faces = f;
   combos = c;
   bonuses = b;
+  rewards = r;
   refs = await Promise.all(
     Object.entries(f).map(async ([name, data]) => {
       const img = new Image();

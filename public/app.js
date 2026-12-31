@@ -111,6 +111,7 @@ function matches(c, q) {
     c.mutation,
     names(c),
     bonuses[c.id],
+    rewards[c.id],
     c.slots.some((s) => s[3]) ? "gifted" : "",
   ]
     .join(" ")
@@ -122,7 +123,7 @@ function matches(c, q) {
 }
 function item(c, active, mode, n = "") {
   const info = `<b>${c.name}</b><small>${names(c)}</small>${n}`;
-  return `<div class="item ${active ? "on" : ""}" style="--accent:hsl(${hue(c.id)} 65% 45%)"><button type="button" class="pick" data-${mode}="${c.id}">${info}</button><span tabindex="0" class="help" aria-label="Show effects" data-help="${c.id}">?</span></div>`;
+  return `<div class="item ${active ? "on" : ""}" style="--accent:hsl(${hue(c.id)} 65% 45%)"><button type="button" class="pick" data-${mode}="${c.id}">${info}</button><span tabindex="0" class="help" aria-label="Show discovery reward and effects" data-help="${c.id}">?</span></div>`;
 }
 function catalog() {
   let rows = combos.filter(
@@ -139,7 +140,7 @@ function catalog() {
   );
   let c = idMap[libId];
   if (!c) {
-    html("details", "Select a combo to see its layout.");
+    html("details", "Select a combo to see its layout, reward and effects.");
     return;
   }
   const xy = c.slots.map(([x, y]) => [x, -y - ((x - 1) % 2) * 0.5]);
@@ -154,7 +155,7 @@ function catalog() {
   );
   html(
     "details",
-    `<small>${c.id} &nbsp; · &nbsp; ${c.slots.length} bees</small><h2>${c.name}</h2><div class="diagram" style="aspect-ratio:1.65">${c.slots.map((s, i) => `<div class="cell" style="left:${50 + size * (xs[i] - cx)}%;top:${50 + 1.65 * size * (ys[i] - cy)}%;width:${size * 1.24}%;--rim:${s[3] ? "#e6a624" : "#258474"};--fill:${s[3] ? "#fff1bf" : "white"}"><span style="font-size:${size * 0.128}cqw">${s[3] ? "<em>★</em>" : ""}${s[2]}</span></div>`).join("")}</div>${c.slots.some((s) => s[3]) ? "<p>★ Starred bees must be gifted.</p>" : ""}${c.mutation ? "<p>All bees need the " + c.mutation + " mutation.</p>" : ""}<h3>Effects</h3>${bonuses[
+    `<small>${c.id} &nbsp; · &nbsp; ${c.slots.length} bees</small><h2>${c.name}</h2><div class="diagram" style="aspect-ratio:1.65">${c.slots.map((s, i) => `<div class="cell" style="left:${50 + size * (xs[i] - cx)}%;top:${50 + 1.65 * size * (ys[i] - cy)}%;width:${size * 1.24}%;--rim:${s[3] ? "#e6a624" : "#258474"};--fill:${s[3] ? "#fff1bf" : "white"}"><span style="font-size:${size * 0.128}cqw">${s[3] ? "<em>★</em>" : ""}${s[2]}</span></div>`).join("")}</div>${c.slots.some((s) => s[3]) ? "<p>★ Starred bees must be gifted.</p>" : ""}${c.mutation ? "<p>All bees need the " + c.mutation + " mutation.</p>" : ""}<h3>Discovery reward</h3><div class="stat"><strong>${rewards[c.id]}</strong></div><h3>Effects</h3>${bonuses[
       c.id
     ]
       .split(" · ")
@@ -537,7 +538,9 @@ function help(e) {
     return;
   }
   const box = e.target.getBoundingClientRect();
-  tip.textContent = idMap[id].name + "\n" + bonuses[id].split(" · ").join("\n");
+  tip.textContent =
+    `${idMap[id].name}\nDiscovery reward: ${rewards[id]}\n\n` +
+    bonuses[id].split(" · ").join("\n");
   tip.hidden = false;
   tip.style.left =
     Math.max(5, Math.min(innerWidth - tip.offsetWidth - 8, box.left)) + "px";
