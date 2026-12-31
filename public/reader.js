@@ -115,10 +115,11 @@ for (let j = -10; j <= 10; j++)
       continue;
     points.push([u, v]);
   }
+// Faces near the bottom of a hive can sit above the fitted cell centre.
 const transforms = [];
 for (const scale of [0.74, 0.8, 0.86, 0.92])
   for (const dx of [-0.07, -0.035, 0, 0.035, 0.07])
-    for (const dy of [-0.055, -0.018, 0.018, 0.055]) {
+    for (const dy of [-0.095, -0.055, -0.018, 0.018, 0.055]) {
       transforms.push(
         Int16Array.from(points, ([u, v]) => {
           let x = Math.floor(((u - dx) / scale + 0.5) * 48),
@@ -135,19 +136,27 @@ function identify(frame, p, x, y, locked) {
       Math.min(w - 1, Math.max(0, Math.round(x + u * p))));
   // A background match breaks close ties. A conflicting or obscured
   // background never overrides a clear face match.
-  const votes = {};
-  const mask = Uint8Array.from(points, ([u, v]) => {
+  const votes = {}, upperVotes = {};
+  const lowerRed = [];
+  let upperInk = 0, upperRed = 0;
+  const mask = Uint8Array.from(points, ([u, v], k) => {
     const i = at(u, v),
       r = data[i],
       g = data[i + 1],
       b = data[i + 2];
+    const red = r - g > 83 && r - b > 60 && b > 28;
     const ink =
       Math.max(r, g, b) < 83 ||
       (b > r * 1.45 && b - g > 24) ||
-      (r - g > 83 && r - b > 60 && b > 28);
+      red;
+    if (v < 0 && ink) {
+      upperInk++;
+      if (red) upperRed++;
+    }
+    if (v >= 0 && red) lowerRed.push(k);
     if (!ink) {
       const tier =
-        b < r * 0.31 && g > r * 0.69
+        b < r * 0.31 && g > r * 0.69 && (r > 190 || g > r * 0.78)
           ? "Epic"
           : b > 150 && g > 155 && r < 135
             ? "Legendary"
@@ -157,17 +166,24 @@ function identify(frame, p, x, y, locked) {
                 ? "Mythic"
                 : r > 155 && Math.abs(r - g) < 25 && Math.abs(g - b) < 30
                   ? "Rare"
-                  : r > 110 && g < r * 0.68 && b < g * 0.9
+                  : r > 110 && g < r * 0.76 && b < g * 0.9
                     ? "Common"
                     : "other";
+      if (v <= 0) upperVotes[tier] = (upperVotes[tier] || 0) + 1;
       votes[tier] = (votes[tier] || 0) + 1;
     }
     return ink ? 255 : 0;
   });
-  let total = mask.reduce((a, b) => a + b * b, 0);
-  const tier = Object.keys(votes).find(
-    (key) => votes[key] > points.length * 0.4,
-  );
+  // A red beequip can look like a mouth. Only discard lower red pixels
+  // when the visible upper face supplies enough mostly non-red features.
+  if (upperInk >= 12 && upperRed * 5 < upperInk) {
+    for (const k of lowerRed) mask[k] = 0;
+  }
+  const total = mask.reduce((a, b) => a + b * b, 0);
+  // If the item hides too much background, try the upper half alone.
+  const tier =
+    Object.keys(votes).find((key) => votes[key] > points.length * 0.4) ??
+    Object.keys(upperVotes).find((key) => upperVotes[key] > points.length * 0.21);
   let scores = refs
     .map(({ name, alpha }) => {
       let best = 0;
@@ -194,7 +210,8 @@ function identify(frame, p, x, y, locked) {
     [0.345, -0.5],
   ];
   let hits = 0,
-    partial = 0;
+    partial = 0,
+    strongestSide = 0;
   const yellow = (i) =>
     data[i] > 183 &&
     data[i + 1] > data[i] * 0.952 &&
@@ -220,6 +237,7 @@ function identify(frame, p, x, y, locked) {
         }
       }
     }
+    strongestSide = Math.max(strongestSide, count);
     if (count >= 5) hits++;
     if (count >= 3) partial++;
   }
@@ -238,7 +256,11 @@ function identify(frame, p, x, y, locked) {
       }
     }
   }
-  const gifted = hits >= 3 || (glow >= 17 && partial >= 1);
+  // With an obstructed rim, require stronger glow for a shorter yellow band
+  // and corroborate the background with the recognised face.
+  const rimMatch = tiers[tier]?.includes(name) &&
+    ((glow >= 15 && partial >= 1) || (glow >= 20 && strongestSide >= 2));
+  const gifted = hits >= 3 || (glow >= 17 && partial >= 1) || Boolean(rimMatch);
   const uncertain =
     score < 0.62 ||
     rank - second < 0.075 ||
@@ -261,7 +283,7 @@ function detect(frame) {
   const g = call(frame.data, frame.width, frame.height);
   if (!g || g.cells.length < 3)
     throw Error(
-      "Couldn’t find the hive. Try a clear screenshot with all five columns and level numbers visible.",
+      "Couldn't find the hive. Try a clear screenshot with all five columns and level numbers visible.",
     );
   const board = Array(50).fill(null);
   for (let [pos, x, y, locked] of g.cells)
