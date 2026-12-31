@@ -10,7 +10,7 @@ A standalone browser edition. Import a screenshot or build a hive by hand, revie
 4. Open the catalog to see each combo’s discovery reward and effects. Search by reward name (for example, `Atomic Treat`) in the catalog or while planning swaps. Hover over or focus a combo’s **?** for a quick preview.
 5. Keep active combos reserved or release their bees. Add available combos to see the swap plan. Perform swaps yourself in game.
 
-Screenshots are processed in the browser. The app does not upload images, control Roblox or save the session across reloads. It compares 46 reference faces at multiple positions and scales. Compression, effects, covered faces and similar colors can cause errors even without a warning. A screenshot may not show enough information to resolve a gifted border.
+Screenshots are processed in the browser. The app does not upload images, control Roblox or save the session across reloads. It compares all 46 reference faces at multiple positions and scales. Low-confidence matches get a second colour-aware comparison using local contrast, a wider alignment search and partially obscured facial features. Compression, effects, covered faces and similar colors can cause errors even without a warning. A screenshot may not show enough information to resolve a gifted border.
 
 ## Cloudflare Workers
 
@@ -19,6 +19,8 @@ Connect this private GitHub repository to a Worker named `hive-combo-checker-web
 ## Local development
 
 From the repository root, run `python -m http.server 8704 --bind 127.0.0.1 --directory public` or use any static server. Open http://127.0.0.1:8704/ in a modern browser. Opening index.html directly from disk won't load the data files.
+
+To run the face recognition regression suite, serve the repository root with `python -m http.server 8704 --bind 127.0.0.1` and open http://127.0.0.1:8704/tests/recognition.html. The suite creates 276 test samples from the existing references without using player screenshots. It covers changes in scale, alignment, compression, lighting and partial obstruction.
 
 The Rust grid detector and planner live in core/. To rebuild public/core.wasm after Rust changes, install Rust with rustup and run in PowerShell
 

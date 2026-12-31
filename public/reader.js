@@ -94,12 +94,18 @@ async function setup() {
       await img.decode();
       const ctx = canvas(48, 48);
       ctx.drawImage(img, 0, 0, 48, 48);
-      return {
-        name,
-        alpha: ctx
-          .getImageData(0, 0, 48, 48)
-          .data.filter((_, i) => i % 4 === 3),
-      };
+      const rgba = ctx.getImageData(0, 0, 48, 48).data;
+      const alpha = rgba.filter((_, i) => i % 4 === 3);
+      // Looker's white eye surrounds blend into its white hive cell.
+      const detailAlpha =
+        name === "Looker" ? alpha.map((a, i) => a * (1 - rgba[i * 4] / 255)) : alpha;
+      // Cache the resampled templates once, independent of screenshots.
+      const detailTemplates = detailTransforms.map((tr) => {
+        const pixels = Uint8Array.from(tr, (i) => (i < 0 ? 0 : detailAlpha[i]));
+        const norm = pixels.reduce((sum, z) => sum + z * z, 0);
+        return { pixels, norm };
+      });
+      return { name, alpha, detailTemplates };
     }),
   );
 }
@@ -130,6 +136,152 @@ for (const scale of [0.74, 0.8, 0.86, 0.92])
         }),
       );
     }
+// A second search keeps more vertical facial detail and avoids more of the
+// level number. The broader range handles imperfect cell centres and scale.
+const detailPoints = [];
+for (let j = -11; j <= 11; j++)
+  for (let i = -13; i <= 13; i++) {
+    const u = i / 32, v = j / 32;
+    if (
+      (u < -0.24 && Math.abs(v) < 0.21) ||
+      Math.abs(u) + Math.abs(v) * 0.72 > 0.485
+    )
+      continue;
+    detailPoints.push([u, v]);
+  }
+const detailTransforms = [];
+for (const scale of [0.68, 0.76, 0.84, 0.92, 1.0])
+  for (const dx of [-0.09, -0.045, 0, 0.045, 0.09])
+    for (const dy of [-0.14, -0.10, -0.06, -0.02, 0.02, 0.06, 0.10]) {
+      detailTransforms.push(
+        Int16Array.from(detailPoints, ([u, v]) => {
+          const x = Math.floor(((u - dx) / scale + 0.5) * 48),
+            y = Math.floor(((v - dy) / scale + 0.5) * 48);
+          return x < 0 || x >= 48 || y < 0 || y >= 48 ? -1 : y * 48 + x;
+        }),
+      );
+    }
+
+function detailedMatch(at, data, tierHint) {
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const votes = {}, upperVotes = {};
+  const rgb = detailPoints.map(([u, v]) => {
+    const i = at(u, v);
+    return [data[i], data[i + 1], data[i + 2]];
+  });
+  // Normalize contrast against the cell itself to tolerate dark shadows,
+  // gifted glow and image compression.
+  const brightness = rgb.map((c) => Math.max(...c)).sort((a, b) => a - b);
+  const bright = Math.max(1, brightness[Math.floor(rgb.length * 0.75)]);
+  const greens = rgb.map((c) => c[1]).sort((a, b) => a - b);
+  const green = Math.max(1, greens[Math.floor(rgb.length * 0.8)]);
+  const yellowBackground =
+    (!tierHint || tierHint === "Epic" || tierHint === "other") &&
+    rgb.filter(([r, g, b]) => r > 95 && g > r * 0.70 && g < r * 1.13 && b < r * 0.30)
+      .length > rgb.length * 0.35;
+  const darkMask = new Float32Array(detailPoints.length),
+    blueMask = new Float32Array(detailPoints.length),
+    redMask = new Float32Array(detailPoints.length),
+    whiteMask = new Float32Array(detailPoints.length),
+    bearMask = new Float32Array(detailPoints.length);
+  for (let k = 0; k < detailPoints.length; k++) {
+    const [r, g, b] = rgb[k], [, v] = detailPoints[k], max = Math.max(r, g, b);
+    const dark = clamp((bright * 0.64 - max) / (bright * 0.34));
+    // Blue details blended with a yellow background may no longer look blue.
+    const blue = Math.max(
+      clamp((b - r * 1.22) / 45) * clamp((b - g - 6) / 28),
+      yellowBackground
+        ? clamp((b - r * 0.34) / (bright * 0.45)) * clamp((max - bright * 0.43) / (bright * 0.28))
+        : 0,
+    );
+    const red = clamp((r - g - 35) / 65) * clamp((r - b - 20) / 60) * clamp((b - 10) / 35);
+    const ink = Math.max(dark, blue, red);
+    darkMask[k] = dark * 255;
+    blueMask[k] = blue * 255;
+    redMask[k] = red * 255;
+    // Carpenter has bright eye whites on cyan; Bear has a darker green
+    // muzzle surround in addition to its black features.
+    whiteMask[k] = Math.max(ink, clamp((Math.min(r, g, b) - 155) / 75)) * 255;
+    bearMask[k] = Math.max(ink, clamp((green - g) / (green * 0.70)) * clamp((g - b) / 30)) * 255;
+    if (ink < 0.4) {
+      const tier =
+        b < r * 0.31 && g > r * 0.69 && (r > 190 || g > r * 0.78)
+          ? "Epic"
+          : b > r * 1.37 && g > r * 1.37 && b > g * 0.73 && g > b * 0.73 && Math.min(b, g) > 70
+            ? "Legendary"
+            : g > r * 1.13 && g > b * 1.2
+              ? "Event"
+              : b > g * 1.15 && b > r * 1.09
+                ? "Mythic"
+                : r > 105 && Math.abs(r - g) < 30 && Math.abs(g - b) < 35
+                  ? "Rare"
+                  : r > 85 && g < r * 0.76 && b < g * 0.9
+                    ? "Common"
+                    : "other";
+      if (v <= 0) upperVotes[tier] = (upperVotes[tier] || 0) + 1;
+      votes[tier] = (votes[tier] || 0) + 1;
+    }
+  }
+  const tier =
+    Object.keys(votes).find((key) => votes[key] > detailPoints.length * 0.4) ??
+    Object.keys(upperVotes).find((key) => upperVotes[key] > detailPoints.length * 0.21);
+
+  // Choose the predominant pigment in the centre and upper face, where
+  // equipment and level labels are less likely to contaminate the sample.
+  const pigments = [darkMask, blueMask, redMask];
+  const sums = pigments.map((m) =>
+    m.reduce((a, b, k) => {
+      const [u, v] = detailPoints[k];
+      return a + b * (Math.abs(u) < 0.25 && v < 0.06 ? 1 : 0.15);
+    }, 0),
+  );
+  let dominant = sums.indexOf(Math.max(...sums));
+  if (sums[1] > 1500 && sums[1] > sums[0] * 0.47 && sums[1] > sums[2] * 1.15)
+    dominant = 1;
+  const primary = pigments[dominant];
+  let upperRed = 0, upperOther = 0, lowerRed = 0;
+  for (let k = 0; k < detailPoints.length; k++) {
+    if (detailPoints[k][1] < 0) {
+      upperRed += redMask[k];
+      upperOther += Math.max(darkMask[k], blueMask[k]);
+    } else {
+      lowerRed += redMask[k];
+    }
+  }
+  // Downweight likely red accessories when the upper face is a different
+  // colour. Keep red facial features if they extend into the upper face.
+  const obstructed = upperOther > 1800 && upperRed < upperOther * 0.22 && lowerRed > 1800;
+  const weights = detailPoints.map(([, v], k) =>
+    obstructed && v >= 0 && redMask[k] > 105 ? 0.15 : 1,
+  );
+  const norms = new Map();
+  for (const m of [primary, whiteMask, bearMask])
+    norms.set(m, m.reduce((a, b, k) => a + b * b * weights[k], 0));
+
+  const scores = refs.map(({ name, detailTemplates }) => {
+    const m =
+      name === "Carpenter" && tier === "Legendary" ? whiteMask :
+      name === "Bear" && tier === "Event" ? bearMask : primary;
+    const total = norms.get(m);
+    let best = 0;
+    for (const { pixels, norm } of detailTemplates) {
+      let dot = 0, n = norm;
+      if (obstructed) {
+        n = 0;
+        for (let k = 0; k < m.length; k++) {
+          const z = pixels[k], weight = weights[k];
+          dot += z * m[k] * weight;
+          n += z * z * weight;
+        }
+      } else {
+        for (let k = 0; k < m.length; k++) dot += pixels[k] * m[k];
+      }
+      best = Math.max(best, 2 * dot / (n + total + 1));
+    }
+    return [name, best + (tiers[tier]?.includes(name) ? 0.10 : 0), best];
+  }).sort((a, b) => b[1] - a[1]);
+  return { scores, tier };
+}
 function identify(frame, p, x, y, locked) {
   const { width: w, height: h, data } = frame;
   const at = (u, v) =>
@@ -202,6 +354,31 @@ function identify(frame, p, x, y, locked) {
       return [name, best + (tiers[tier]?.includes(name) ? 0.08 : 0), best];
     })
     .sort((a, b) => b[1] - a[1]);
+  const original = scores;
+  const [first, runner] = original;
+  const oldMargin = first[1] - runner[1];
+  const needsDetail = first[2] < 0.82 || oldMargin < 0.16;
+  const detailed = needsDetail ? detailedMatch(at, data, tier) : { scores: original, tier };
+  const [candidate, next] = detailed.scores;
+  const newMargin = candidate[1] - next[1];
+  const agreesWithTier = tiers[detailed.tier]?.includes(candidate[0]);
+  const previous = original.find((s) => s[0] === candidate[0]);
+  const supported = first[1] - previous[1] < 0.055;
+  let changed = false;
+  // A second, stronger match can rescue weak guesses. Keep a clear original
+  // match, and require colour and shape evidence before changing its label.
+  if (candidate[0] === first[0]) {
+    if (candidate[2] >= first[2] && newMargin >= oldMargin && agreesWithTier)
+      scores = detailed.scores;
+  } else if (
+    agreesWithTier && first[2] < 0.80 && oldMargin < 0.16 &&
+    ((supported && newMargin >= 0.05 && candidate[2] >= 0.51 && candidate[2] > first[2] - 0.015) ||
+      (newMargin >= 0.095 && candidate[2] >= 0.48 && candidate[2] >= first[2] + 0.07) ||
+      (first[2] < 0.60 && oldMargin < 0.08 && newMargin >= 0.035 && candidate[2] >= first[2] + 0.12))
+  ) {
+    scores = detailed.scores;
+    changed = true;
+  }
   // Yellow trim must be separate from the normal gold frame and the face.
   const vertices = [
     [0.69, 0],
@@ -265,6 +442,10 @@ function identify(frame, p, x, y, locked) {
   const gifted = hits >= 3 || (glow >= 17 && partial >= 1) || Boolean(rimMatch);
   const uncertain =
     score < 0.62 ||
+    (changed && (score < 0.78 || newMargin < 0.13 || first[1] - previous[1] > 0.08)) ||
+    // A strong background disagreement can indicate an accessory or a border
+    // was mistaken for part of the face. Leave such cases for review.
+    (score < 0.85 && tier === detailed.tier && tiers[tier] && !tiers[tier].includes(name)) ||
     rank - second < 0.075 ||
     (partial >= 2 && !gifted) ||
     p < 40;

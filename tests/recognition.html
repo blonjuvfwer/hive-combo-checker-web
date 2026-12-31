@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Face recognition regression tests</title>
+  <base href="../public/">
+  <script src="reader.js"></script>
+</head>
+<body>
+  <h1>Face recognition regression tests</h1>
+  <pre id="result">Running...</pre>
+  <script>
+    // Generate test pixels from the project's existing reference masks.
+    // There are no player screenshots or external requests in this test.
+    async function runTests() {
+      await loaded;
+      const cases = [
+        [44, 0.72, 0.04, -0.10],
+        [62, 0.94, -0.04, 0.07],
+        [90, 0.82, 0, -0.02],
+        [130, 0.82, 0.035, -0.065],
+        [190, 0.92, -0.05, 0.05],
+        [100, 0.78, 0.06, -0.08],
+      ];
+      const backgrounds = {
+        Common: "#b67839", Rare: "#ffffff", Event: "#90ed67",
+        Legendary: "#47fef1", Mythic: "#c892fd", Epic: "#ffdc00",
+      };
+      const blue = ["Bubble", "Bucko", "Bumble", "Cool", "Diamond", "Frosty", "Ninja"];
+      const red = ["Crimson", "Demon", "Rage", "Rascal", "Riley", "Shy", "Rad"];
+      const priority = ["Carpenter", "Fuzzy", "Tabby", "Bear", "Looker", "Stubborn", "Frosty"];
+      const rows = [];
+      for (const [name, data] of Object.entries(faces)) {
+        const im = new Image();
+        im.src = "data:image/webp;base64," + data;
+        await im.decode();
+        const tier = Object.keys(tiers).find((t) => tiers[t].includes(name));
+        const pigment = blue.includes(name) ? "#48aaf9" : red.includes(name) ? "#ff573b" : "#202025";
+        for (let t = 0; t < cases.length; t++) {
+          const [pitch, scale, dx, dy] = cases[t];
+          const center = Math.round(pitch * 0.8);
+          const ctx = canvas(center * 2, center * 2);
+          ctx.fillStyle = backgrounds[tier];
+          ctx.fillRect(0, 0, center * 2, center * 2);
+          const face = canvas(96, 96);
+          face.drawImage(im, 0, 0, 96, 96);
+          if (name !== "Carpenter" && name !== "Looker") {
+            face.globalCompositeOperation = "source-in";
+            face.fillStyle = pigment;
+            face.fillRect(0, 0, 96, 96);
+          }
+          ctx.drawImage(face.canvas, center + (dx - scale / 2) * pitch,
+            center + (dy - scale / 2) * pitch, pitch * scale, pitch * scale);
+          ctx.font = "bold " + Math.round(pitch * 0.29) + "px Arial";
+          ctx.lineWidth = pitch * 0.04;
+          ctx.strokeStyle = "black";
+          ctx.strokeText(t % 2 ? "10" : "8", center - 0.55 * pitch, center + 0.07 * pitch);
+          ctx.fillStyle = "white";
+          ctx.fillText(t % 2 ? "10" : "8", center - 0.55 * pitch, center + 0.07 * pitch);
+          if (t === 4) {
+            ctx.fillStyle = "#a63e38";
+            ctx.beginPath();
+            ctx.arc(center + 0.03 * pitch, center + 0.23 * pitch, pitch * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (t === 5) {
+            ctx.fillStyle = "rgba(92,60,0,.25)";
+            ctx.fillRect(0, 0, center * 2, center * 2);
+          }
+          const jpg = new Image();
+          jpg.src = ctx.canvas.toDataURL("image/jpeg", 0.76);
+          await jpg.decode();
+          ctx.drawImage(jpg, 0, 0);
+          const result = identify(ctx.getImageData(0, 0, center * 2, center * 2),
+            pitch, center, center, false);
+          rows.push({ expected: name, variant: t, actual: result.name, uncertain: result.uncertain });
+        }
+      }
+      const misses = rows.filter((r) => r.actual !== r.expected);
+      const priorityMisses = misses.filter((r) => priority.includes(r.expected));
+      const confidentMisses = misses.filter((r) => !r.uncertain);
+      // Allow small differences in browser font rasterization and JPEG coding.
+      const pass = rows.length === 276 && misses.length <= 11 &&
+        priorityMisses.length <= 1 && confidentMisses.length <= 4;
+      return { pass, total: rows.length, correct: rows.length - misses.length,
+        priorityMisses, confidentMisses, misses };
+    }
+
+    runTests().then((result) => {
+      window.testResult = result;
+      document.getElementById("result").textContent = JSON.stringify(result, null, 2);
+      document.title = result.pass ? "PASS - Recognition" : "FAIL - Recognition";
+    }).catch((error) => {
+      window.testResult = { pass: false, error: error.message };
+      document.getElementById("result").textContent = error.stack || error.message;
+      document.title = "FAIL - Recognition";
+    });
+  </script>
+</body>
+</html>
