@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hive Combo Checker</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="reader.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="./"
+          ><svg viewBox="0 0 50 48" width="43" aria-hidden="true">
+            <path d="M12 2H38L50 24 38 46H12L0 24Z" fill="#ffbf35" />
+            <g fill="#172f37">
+              <circle cx="17" cy="21" r="3" />
+              <circle cx="33" cy="21" r="3" />
+            </g>
+            <path
+              d="M20 29 Q25 35 30 29"
+              fill="none"
+              stroke="#172f37"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+          </svg>
+          Hive Combo Checker</a
+        >
+        <nav>
+          <button id="home" class="chosen">My hive</button
+          ><button id="library">Combo list</button>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="msg" role="status" hidden></div>
+      <section id="intro">
+        <div class="splash">
+          <div class="pitch">
+            <span class="kicker">BEE SWARM SIMULATOR</span>
+            <h1>Find your next<br />hive combo<span>.</span></h1>
+            <p>
+              Paste a Hive View screenshot to see which combos you can build and
+              which bees to swap.
+            </p>
+            <div class="drop">
+              <button id="choose" class="primary">Choose screenshot</button
+              ><span>or drop an image here</span
+              ><small>Paste with <kbd>Ctrl</kbd> + <kbd>V</kbd> anywhere</small>
+            </div>
+            <button id="manual" class="link">Build a hive manually →</button>
+          </div>
+          <div class="hero" aria-hidden="true"><div id="art"></div></div>
+        </div>
+        <div class="tips">
+          <section>
+            <b>01 &nbsp; Capture the whole hive</b>
+            <p>
+              Show all five columns and their level numbers. Move the pointer
+              away from the bees.
+            </p>
+          </section>
+          <section>
+            <b>02 &nbsp; Review red question marks</b>
+            <p>
+              Confirm uncertain faces, stars and outlines. You can correct any
+              bee before planning.
+            </p>
+          </section>
+          <section>
+            <b>03 &nbsp; Plan your swaps</b>
+            <p>
+              Choose the combos you want to keep. Follow the final swaps in
+              order in Roblox.
+            </p>
+          </section>
+        </div>
+      </section>
+      <input
+        id="file"
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+      />
+      <section id="workspace" hidden>
+        <div class="bar summary">
+          <div id="counts"></div>
+          <div class="row">
+            <button id="size">Hive size</button
+            ><button id="replace">New screenshot</button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="card">
+            <div class="bar">
+              <h2 id="view">Your hive</h2>
+              <button id="toggle">Original</button>
+            </div>
+            <div id="grid"></div>
+            <div class="legend">
+              ★ Gifted &nbsp; · &nbsp; <strong> ? Review </strong> &nbsp; ·
+              &nbsp; ◇ Reserved
+            </div>
+            <button id="review" class="primary" hidden></button>
+            <p id="hint">
+              Select a cell to edit the original bee or confirm its traits.
+            </p>
+          </section>
+          <section class="card">
+            <div id="tabs" class="row"></div>
+            <input
+              id="search"
+              type="search"
+              placeholder="Search combos or bees"
+              aria-label="Search combos or bees"
+            />
+            <div id="results"></div>
+            <div id="actions"></div>
+          </section>
+        </div>
+      </section>
+      <section id="catalog" hidden>
+        <div class="bar summary">
+          <h2>Combo list</h2>
+          <div class="row">
+            <input
+              id="query"
+              type="search"
+              placeholder="Name, bee, effect or ID"
+              aria-label="Search all combos"
+            /><select id="effect" aria-label="Filter effects"></select
+            ><button id="reset">Reset</button>
+          </div>
+        </div>
+        <div class="columns">
+          <section class="card">
+            <small id="total"></small>
+            <div id="list"></div>
+          </section>
+          <section class="card" id="details"></section>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap bar">
+      <span>Processed on this device · No screenshot uploads</span
+      ><span
+        ><a href="credits.txt" target="_blank" rel="noopener">Face credits</a>
+        &nbsp; · &nbsp; Made by <b title="Discord: @bloonthere">Bloon</b> · Web
+        preview</span
+      >
+    </footer>
+    <dialog id="edit">
+      <form id="editor">
+        <div class="bar">
+          <h2 id="slot"></h2>
+          <button type="button" class="close">×</button>
+        </div>
+        <div id="photo"></div>
+        <label>Bee<select id="bee"></select></label>
+        <label><input id="gift" type="checkbox" /> ★ Gifted</label>
+        <label>Mutation<select id="mutation"></select></label>
+        <label
+          ><input id="lock" type="checkbox" /> Reserve for an active
+          combo</label
+        >
+        <small id="advice"></small>
+        <div class="row">
+          <button type="button" class="close">Cancel</button
+          ><button class="primary">Confirm bee</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="resize">
+      <form id="sizing">
+        <h2>Hive size</h2>
+        <label
+          >Number of slots<input
+            id="number"
+            type="number"
+            min="1"
+            max="50"
+            required
+            value="25"
+        /></label>
+        <p>
+          Slots fill from the bottom, left to right. Reducing the count removes
+          the highest slots.
+        </p>
+        <div class="row">
+          <button type="button" class="close">Cancel</button
+          ><button class="primary">Apply</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

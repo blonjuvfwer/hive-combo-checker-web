@@ -1,0 +1,571 @@
+const $ = (id) => document.getElementById(id);
+const html = (id, val) => ($(id).innerHTML = val);
+const address = (p) => "ABCDE"[Math.floor(p / 10)] + ((p % 10) + 1);
+const idMap = {},
+  hues = {},
+  mutations = new Set();
+let state = { board: Array(50).fill(null), release: [], plan: [] },
+  result,
+  tab = "Available",
+  selected,
+  original = false,
+  screen = "intro",
+  editing,
+  imageSource,
+  pitch,
+  working = false,
+  libId;
+const effects = {
+  "All effects": "",
+  Pollen: "pollen",
+  "Blue pollen": "blue pollen",
+  "Red pollen": "red pollen",
+  "White pollen": "white pollen",
+  Capacity: "capacity",
+  Conversion: "convert rate|conversion",
+  Honey: "honey",
+  Attack: "attack|damage|impale",
+  Critical: "crit",
+  Speed: "speed|haste",
+  Duration: "duration|lifespan",
+  Stacks: "stack",
+  Nectar: "nectar",
+  Boosts: "boost",
+  Bombs: "bomb",
+  Lobs: "launch|lob ",
+  Balloons: "balloon",
+  Blooms: "bloom",
+  Bubbles: "bubble",
+  Flames: "flame|inferno",
+  Marks: "mark",
+  "Shooting Stars": "shooting star",
+  Inspire: "inspire",
+  Triangulate: "triangulate",
+  "Ability rate": "ability rate",
+};
+function feedback(s = "") {
+  $("msg").textContent = s;
+  $("msg").hidden = !s;
+}
+function show(id) {
+  screen = id;
+  for (let name of ["intro", "workspace", "catalog"])
+    $(name).hidden = name !== id;
+  $("home").classList.toggle("chosen", id !== "catalog");
+  $("library").classList.toggle("chosen", id === "catalog");
+  $("tooltip").hidden = true;
+  if (id === "catalog") catalog();
+}
+const count = () => state.board.filter(Boolean).length;
+const pending = () => state.board.filter((b) => b?.uncertain).length;
+function hue(id) {
+  return (
+    hues[id] ??
+    (hues[id] = Math.round((194 + Object.keys(hues).length * 137.508) % 360))
+  );
+}
+function artist() {
+  let a = [
+    "Baby",
+    "Hasty",
+    "Bucko",
+    "Bubble",
+    "Shy",
+    "Frosty",
+    "Bomber",
+    "Bumble",
+    "Diamond",
+    "Cool",
+    "Rage",
+    "Music",
+    "Looker",
+  ];
+  let out = "",
+    idx = 0;
+  for (let i = -3; i <= 3; i++)
+    for (let j = -4; j <= 3; j++) {
+      let y = j + (Math.abs(i) % 2) * 0.5;
+      let n =
+        (Math.abs(i) <= 1 && Math.abs(y) <= 1.5) ||
+        (Math.abs(i) === 2 && y === 0)
+          ? a[idx++]
+          : null;
+      out += `<div class="artcell ${n ? "" : "empty"}" style="left:${39 + i * 17.6}%;top:${41.5 - y * 18}%">${n ? '<img alt="" src="data:image/webp;base64,' + faces[n] + '">' : ""}</div>`;
+    }
+  html("art", out);
+}
+function choice(id, label, values) {
+  html(
+    id,
+    (label ? `<option value="">${label}</option>` : "") +
+      values.map((v) => `<option>${v}</option>`).join(""),
+  );
+}
+function names(c) {
+  return c.slots.map((s) => (s[3] ? "★ " : "") + s[2]).join(" · ");
+}
+function matches(c, q) {
+  let str = [
+    c.name,
+    c.id,
+    c.mutation,
+    names(c),
+    bonuses[c.id],
+    c.slots.some((s) => s[3]) ? "gifted" : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .every((k) => str.includes(k));
+}
+function item(c, active, mode, n = "") {
+  const info = `<b>${c.name}</b><small>${names(c)}</small>${n}`;
+  return `<div class="item ${active ? "on" : ""}" style="--accent:hsl(${hue(c.id)} 65% 45%)"><button type="button" class="pick" data-${mode}="${c.id}">${info}</button><span tabindex="0" class="help" aria-label="Show effects" data-help="${c.id}">?</span></div>`;
+}
+function catalog() {
+  let rows = combos.filter(
+    (c) =>
+      matches(c, $("query").value) &&
+      new RegExp(effects[$("effect").value], "i").test(bonuses[c.id]),
+  );
+  if (!rows.some((c) => c.id === libId)) libId = rows[0]?.id;
+  $("total").textContent = rows.length + " of " + combos.length + " combos";
+  html(
+    "list",
+    rows.map((c) => item(c, c.id === libId, "detail")).join("") ||
+      "No matches. Try another effect or reset.",
+  );
+  let c = idMap[libId];
+  if (!c) {
+    html("details", "Select a combo to see its layout.");
+    return;
+  }
+  const xy = c.slots.map(([x, y]) => [x, -y - ((x - 1) % 2) * 0.5]);
+  let xs = xy.map((a) => a[0]),
+    ys = xy.map((a) => a[1]),
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2,
+    cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  let size = Math.min(
+    21,
+    92 / (Math.max(...xs) - Math.min(...xs) + 1.4),
+    56 / (Math.max(...ys) - Math.min(...ys) + 1.1),
+  );
+  html(
+    "details",
+    `<small>${c.id} &nbsp; · &nbsp; ${c.slots.length} bees</small><h2>${c.name}</h2><div class="diagram" style="aspect-ratio:1.65">${c.slots.map((s, i) => `<div class="cell" style="left:${50 + size * (xs[i] - cx)}%;top:${50 + 1.65 * size * (ys[i] - cy)}%;width:${size * 1.24}%;--rim:${s[3] ? "#e6a624" : "#258474"};--fill:${s[3] ? "#fff1bf" : "white"}"><span style="font-size:${size * 0.128}cqw">${s[3] ? "<em>★</em>" : ""}${s[2]}</span></div>`).join("")}</div>${c.slots.some((s) => s[3]) ? "<p>★ Starred bees must be gifted.</p>" : ""}${c.mutation ? "<p>All bees need the " + c.mutation + " mutation.</p>" : ""}<h3>Effects</h3>${bonuses[
+      c.id
+    ]
+      .split(" · ")
+      .map((s) => '<div class="stat">' + s + "</div>")
+      .join("")}`,
+  );
+}
+function recompute() {
+  // Guesses are visible for review, but cannot be used as sources or destinations.
+  result = solve({
+    board: state.board.map((b) =>
+      !b || b.uncertain
+        ? null
+        : {
+            name: b.name,
+            mutation: b.mutation,
+            gifted: b.gifted,
+            locked: b.locked,
+          },
+    ),
+    release: state.release,
+    plan: state.plan,
+  });
+  if (result.history.length !== state.plan.length) {
+    feedback(
+      "Some planned combos no longer fit. Review the updated swap plan before moving bees.",
+    );
+    state.plan = result.history.map((p) => p.id);
+  }
+  for (let g of result.groups) hue(g.id);
+  render();
+}
+function instructions(step) {
+  return (
+    step.swaps
+      .map(([a, b]) => address(a) + " ↔ " + address(b))
+      .join(" &nbsp; → &nbsp; ") || "Already in position"
+  );
+}
+function render() {
+  let todo = pending(),
+    ready = result.ready.length;
+  $("counts").textContent = [
+    count() + " bees",
+    state.board.filter((b) => b?.gifted).length + " gifted",
+    ready + " available",
+    todo + " to review",
+  ].join("   ·   ");
+  $("review").hidden = !todo;
+  $("review").textContent =
+    "Review " + todo + " uncertain " + (todo === 1 ? "slot" : "slots");
+  $("hint").textContent = todo
+    ? "Red slots are excluded until confirmed. Check all gifted stars and combo borders."
+    : "Select a bee to edit its original slot. Verify stars, outlines and mutations.";
+  const tabs = {
+    Available: ready,
+    Active: result.groups.length,
+    "Check traits": result.traits.length,
+    "Swap plan": result.history.length,
+  };
+  html(
+    "tabs",
+    Object.keys(tabs)
+      .map(
+        (t) =>
+          `<button class="${t === tab ? "chosen" : ""}" data-tab="${t}">${t} (${tabs[t]})</button>`,
+      )
+      .join(""),
+  );
+  $("search").hidden = ["Active", "Swap plan"].includes(tab);
+  let options =
+    tab === "Available" ? result.ready : result.traits.map((id) => ({ id }));
+  options = options.filter((s) => matches(idMap[s.id], $("search").value));
+  if (!options.some((o) => o.id === selected)) selected = options[0]?.id;
+  let step = options.find((p) => p.id === selected);
+  html("actions", "");
+  if (tab === "Active") {
+    html(
+      "results",
+      "<p>Uncheck a combo to make its bees reusable. A faint outline marks released cells.</p>" +
+        result.groups
+          .map(
+            (g) =>
+              `<div class="item" style="--accent:hsl(${hue(g.id)} 65% 45%)"><label><input type="checkbox" data-release="${g.id}" ${state.release.includes(g.id) ? "" : "checked"}> ${idMap[g.id].name}</label><span class="help" tabindex="0" data-help="${g.id}">?</span><small>${g.cells.map(address).join(" · ")}</small></div>`,
+          )
+          .join("") +
+        (result.groups.length
+          ? ""
+          : "No complete groups found. Check red slots and individual reservations."),
+    );
+  } else if (tab === "Swap plan") {
+    html(
+      "results",
+      "<p>Start from the scanned hive. Finish planning before swapping bees in Roblox.</p>" +
+        result.history
+          .map(
+            (p, i) =>
+              `<section class="item" style="--accent:hsl(${hue(p.id)} 65% 45%)"><div class="bar"><b>${i + 1}. ${idMap[p.id].name}</b><button data-remove="${i}" aria-label="Remove combo">×</button></div><p>${instructions(p)}</p></section>`,
+          )
+          .join("") +
+        (state.plan.length ? "" : "Add a combo from Available."),
+    );
+  } else {
+    html(
+      "results",
+      options
+        .map((p) =>
+          item(
+            idMap[p.id],
+            selected === p.id,
+            "select",
+            p.swaps ? `<small>${p.swaps.length} swaps</small>` : "",
+          ),
+        )
+        .join("") ||
+        "<p>No matches. Check the search, uncertain slots and reservations.</p>",
+    );
+    if (step)
+      html(
+        "actions",
+        tab === "Available"
+          ? `<b>${idMap[step.id].name}</b><p>${instructions(step)}</p><button class="primary" data-add="${step.id}">Add to plan</button>`
+          : `<p>${names(idMap[step.id])}</p>${idMap[step.id].mutation ? "All bees require " + idMap[step.id].mutation : "Confirm gifted stars on the required bees."}`,
+      );
+  }
+  grid(tab === "Available" ? step : null);
+}
+function grid(preview) {
+  const base = original || tab === "Active",
+    cells = state.board.slice(),
+    paint = {};
+  for (let g of result.groups)
+    for (let i of g.cells)
+      paint[i] = [hue(g.id), state.release.includes(g.id), g.id];
+  if (!base)
+    for (let g of [...result.history, ...(preview ? [preview] : [])]) {
+      for (let [a, b] of g.swaps) [cells[a], cells[b]] = [cells[b], cells[a]];
+      for (let i of g.cells) paint[i] = [hue(g.id), false, g.id];
+    }
+  $("view").textContent = base
+    ? "Original hive"
+    : preview
+      ? "Combo preview"
+      : state.plan.length
+        ? "Planned hive"
+        : "Your hive";
+  $("toggle").hidden = tab === "Active" || (!state.plan.length && !preview);
+  $("toggle").textContent = original ? "Preview" : "Original";
+  const level = (i) => (i % 10) + (Math.floor(i / 10) % 2) * 0.5;
+  const top = Math.max(...cells.map((b, i) => (b ? level(i) : 0))),
+    h = top + 1.12;
+  $("grid").style.aspectRatio = 5.32 / h;
+  $("grid").style.maxWidth = Math.min(540, (530 * 5.32) / h) + "px";
+  html(
+    "grid",
+    cells
+      .map((b, i) => {
+        if (!b) return "";
+        let [color, faint, id] = paint[i] || [];
+        let style =
+          color !== undefined
+            ? `--fill:${faint ? "#f3f7f6" : "hsl(" + color + " 72% 88%)"};--rim:hsl(${color} 60% ${faint ? 75 : 43}%);`
+            : b.locked
+              ? "--fill:#eee4ff;--rim:#9c83c5;"
+              : b.gifted
+                ? "--fill:#fff4ce;--rim:#eabd4d;"
+                : "";
+        return `<button class="cell ${b.uncertain ? "warn" : ""}" data-slot="${i}" title="${address(i)} · ${b.name || "Unknown"}${id ? " · " + idMap[id].name : ""}" style="${style}left:${50 + ((Math.floor(i / 10) - 2) * 100) / 5.32}%;top:${(100 * (top + 0.56 - level(i))) / h}%"><span><small>${address(i)} ${b.gifted ? "<em>★</em>" : ""}${b.locked && (!paint[i] || !faint) ? "◇" : ""}${b.mutation ? "+" : ""}</small><i>${b.name || "Unknown"}${b.uncertain ? "<b> ?</b>" : ""}</i></span></button>`;
+      })
+      .join(""),
+  );
+}
+function edit(p) {
+  editing = p;
+  const b = state.board[p];
+  $("slot").textContent = "Original slot " + address(p);
+  $("bee").value = b.name;
+  $("gift").checked = b.gifted;
+  $("lock").checked = b.locked;
+  $("mutation").value = b.mutation;
+  html("photo", "");
+  if (imageSource && b.x != null) {
+    const c = canvas(170, 150);
+    c.drawImage(
+      imageSource,
+      b.x - 0.65 * pitch,
+      b.y - 0.57 * pitch,
+      pitch * 1.3,
+      pitch * 1.14,
+      0,
+      0,
+      170,
+      150,
+    );
+    $("photo").append(c.canvas);
+  }
+  $("advice").textContent = b.uncertain
+    ? "Confirm the face, gifted star and combo outline. This slot is excluded until confirmed."
+    : "These changes apply to the current hive only.";
+  $("edit").showModal();
+}
+function newBoard(board, source, d) {
+  state = { board, release: [], plan: [] };
+  imageSource = source;
+  pitch = d;
+  selected = null;
+  tab = "Available";
+  original = true;
+  $("search").value = "";
+  show("workspace");
+  recompute();
+}
+async function scan(file) {
+  if (!file || working) return;
+  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type))
+    return feedback("Choose a PNG, JPEG or WebP screenshot.");
+  if (count() && !confirm("Replace this hive and its swap plan?")) return;
+  working = true;
+  feedback("Reading the hive on this device…");
+  let image;
+  try {
+    await loaded;
+    image = await createImageBitmap(file);
+    const scale = Math.min(1, 4096 / image.width, 2400 / image.height);
+    const ctx = canvas(
+      Math.round(image.width * scale),
+      Math.round(image.height * scale),
+    );
+    const { width, height } = ctx.canvas;
+    ctx.drawImage(image, 0, 0, width, height);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const found = detect(ctx.getImageData(0, 0, width, height));
+    feedback();
+    newBoard(found.board, ctx.canvas, found.pitch);
+  } catch (e) {
+    feedback(
+      e.message || "Could not read this image. Try a different screenshot.",
+    );
+  } finally {
+    image?.close();
+    working = false;
+    $("file").value = "";
+  }
+}
+function size() {
+  $("number").value = count() || 25;
+  $("resize").showModal();
+}
+$("sizing").onsubmit = (e) => {
+  e.preventDefault();
+  const n = +$("number").value;
+  let next = Array(50).fill(null);
+  for (let i = 0; i < n; i++) {
+    let p = 10 * (i % 5) + Math.floor(i / 5);
+    next[p] = state.board[p] || {
+      name: "",
+      uncertain: true,
+      gifted: false,
+      mutation: "",
+      locked: false,
+    };
+  }
+  if (
+    state.plan.length &&
+    !confirm("Changing the hive size clears the plan. Continue?")
+  )
+    return;
+  $("resize").close();
+  feedback();
+  newBoard(next, imageSource, pitch);
+};
+$("editor").onsubmit = (e) => {
+  e.preventDefault();
+  if (!$("bee").value) {
+    $("advice").textContent = "Select a bee name to confirm.";
+    return;
+  }
+  Object.assign(state.board[editing], {
+    name: $("bee").value,
+    gifted: $("gift").checked,
+    locked: $("lock").checked,
+    mutation: $("mutation").value,
+    uncertain: false,
+  });
+  $("edit").close();
+  feedback();
+  recompute();
+};
+$("toggle").onclick = () => {
+  original = !original;
+  render();
+};
+$("review").onclick = () => edit(state.board.findIndex((b) => b?.uncertain));
+$("manual").onclick = $("size").onclick = size;
+$("home").onclick = () => show(count() ? "workspace" : "intro");
+$("library").onclick = () => show("catalog");
+$("choose").onclick = $("replace").onclick = () => $("file").click();
+$("file").onchange = (e) => scan(e.target.files[0]);
+$("search").oninput = () => {
+  original = false;
+  render();
+  $("results").scrollTop = 0;
+};
+$("effect").onchange = $("query").oninput = () => {
+  catalog();
+  $("list").scrollTop = 0;
+};
+$("reset").onclick = () => {
+  $("query").value = "";
+  $("effect").selectedIndex = 0;
+  libId = null;
+  $("query").oninput();
+};
+document.addEventListener("paste", (e) => {
+  if (e.clipboardData.files.length && !document.querySelector("dialog[open]")) {
+    e.preventDefault();
+    scan(e.clipboardData.files[0]);
+  }
+});
+document.ondragover = (e) => {
+  e.preventDefault();
+  document.body.classList.add("drag");
+};
+document.ondragleave = () => document.body.classList.remove("drag");
+document.ondrop = (e) => {
+  e.preventDefault();
+  document.body.classList.remove("drag");
+  if (!document.querySelector("dialog[open]")) scan(e.dataTransfer.files[0]);
+};
+document.onclick = (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.classList.contains("close")) return t.closest("dialog").close();
+  if (d.detail) {
+    libId = d.detail;
+    catalog();
+    return;
+  }
+  if (d.slot != null) return edit(+d.slot);
+  if (d.tab) {
+    tab = d.tab;
+    original = tab === "Active";
+    $("search").value = "";
+    $("results").scrollTop = 0;
+    render();
+  }
+  if (d.select) {
+    selected = d.select;
+    original = false;
+    render();
+  }
+  if (d.add) {
+    state.plan.push(d.add);
+    selected = null;
+    original = false;
+    $("search").value = "";
+    recompute();
+  }
+  if (d.remove != null) {
+    state.plan.splice(+d.remove, 1);
+    recompute();
+  }
+};
+document.onchange = (e) => {
+  const id = e.target.dataset.release;
+  if (!id) return;
+  if (e.target.checked) state.release = state.release.filter((i) => i !== id);
+  else state.release.push(id);
+  recompute();
+};
+const tip = document.createElement("div");
+tip.id = "tooltip";
+tip.hidden = true;
+document.body.append(tip);
+function help(e) {
+  let id = e.target.dataset?.help;
+  if (!id) {
+    tip.hidden = true;
+    return;
+  }
+  const box = e.target.getBoundingClientRect();
+  tip.textContent = idMap[id].name + "\n" + bonuses[id].split(" · ").join("\n");
+  tip.hidden = false;
+  tip.style.left =
+    Math.max(5, Math.min(innerWidth - tip.offsetWidth - 8, box.left)) + "px";
+  tip.style.top =
+    (box.bottom + tip.offsetHeight + 10 > innerHeight
+      ? Math.max(5, box.top - tip.offsetHeight - 6)
+      : box.bottom + 6) + "px";
+}
+document.onmouseover = help;
+document.onfocusin = help;
+document.addEventListener("scroll", () => (tip.hidden = true), true);
+$("library").disabled = $("manual").disabled = true;
+loaded
+  .then(() => {
+    combos.sort((a, b) => a.name.localeCompare(b.name));
+    for (let c of combos) {
+      idMap[c.id] = c;
+      if (c.mutation) mutations.add(c.mutation);
+    }
+    choice("bee", "Choose a bee", Object.keys(faces));
+    choice("mutation", "None or unknown", [...mutations].sort());
+    choice("effect", "", Object.keys(effects));
+    artist();
+    $("library").disabled = $("manual").disabled = false;
+  })
+  .catch((e) =>
+    feedback(
+      "Unable to load the catalog. Reload the page using a web server. " +
+        e.message,
+    ),
+  );
