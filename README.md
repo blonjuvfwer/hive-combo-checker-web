@@ -1,34 +1,52 @@
-# Hive Combo Checker Web
+# Hive Utils
 
-A standalone browser edition. Import a screenshot or build a hive by hand, review the bees, then explore the combo catalog and plan swaps. The Windows checker is maintained separately.
+A browser-only successor to Hive Combo Checker Web. The standalone Windows Hive Combo Checker is a separate project and has not been changed.
 
-## Using the checker
+## Workflow
 
-1. Open Hive View and move the pointer away. Capture all five columns, including the level numbers and bottom row. Use a full-resolution PNG when possible.
-2. Paste, drop or select the screenshot. Compare the slot count with your hive. If the grid is wrong, try a closer crop with all edges visible or enter the hive manually.
-3. Select pale red cells with a red **?** to confirm or correct the guessed bee. Unconfirmed cells are excluded from planning. Check gifted status and active outlines, and set mutations manually.
-4. Open the catalog to see each combo’s discovery reward and effects. Search by reward name (for example, `Atomic Treat`) in the catalog or while planning swaps. Hover over or focus a combo’s **?** for a quick preview.
-5. Keep active combos reserved or release their bees. Add available combos to see the swap plan. Perform swaps yourself in game.
+1. Open Hive View, move the pointer away and capture all five columns with level numbers visible. Paste, drop or choose a PNG, JPEG or WebP. You can alternatively build a hive manually.
+2. Review red question marks, verify the bee names, gifted stars, combo outlines and mutations. Levels are read locally using best-effort digit matching; check them against the screenshot. Select any slot to correct it or use **Set bee levels** to fill unknowns or set every level. Unknown levels are permitted.
+3. Confirm the hive to open the utilities page. **My hive** returns to review; the confirmed hive is shared between both tools.
+4. **Hive Combo Checker**: explore available and active combos, reserve or release groups, inspect traits, preview and add swaps. The independent 204-combo catalog remains available before importing a hive, with discovery rewards and effects searchable by name.
+5. **Hive Advisor**: inspect the estimated mixed, blue, red or white hive type, level coverage and stage. Optionally indicate whether you have a suitable Supreme Star Amulet, then choose **View recommendations**. Accept or skip each recommendation to produce an ordered plan. Highlighted hexagons identify affected original slots. No changes are made automatically.
 
-Screenshots are processed in the browser. The app does not upload images, control Roblox or save the session across reloads. It compares all 46 reference faces at multiple positions and scales. Low-confidence matches get a second colour-aware comparison using local contrast, a wider alignment search and partially obscured facial features. Compression, effects, covered faces and similar colors can cause errors even without a warning. A screenshot may not show enough information to resolve a gifted border.
+The app processes screenshots locally. It does not upload images, control Roblox or save the session across reloads. Face matching includes color-aware and beequip-aware recognition. Screenshot identification and gifted/outline inference are imperfect; always confirm the review. Level OCR is an estimate, not a guarantee. If it cannot confidently read a level, the value remains unknown.
 
-## Cloudflare Workers
+## Advisor methodology
 
-Connect this private GitHub repository to a Worker named `hive-combo-checker-web`. Use branch `main`, the repository root, no build command and deploy command `npx wrangler deploy`. The included wrangler.jsonc serves only public/. The WebAssembly binary is already built. Review access settings before publishing. A private repository does not restrict visitors to the deployed site.
+Rules in public/progression.js are deliberately conservative. Type is inferred from the composition of confirmed bees, specializing around concentrations of mythics or strongly weighted color counts. Stage combines median bee level, slot count and specialist mythic core; it is withheld if fewer than 70% of bees have recorded levels. These thresholds are application heuristics, not official in-game progression tiers.
+
+Recommendation order prioritizes verification, prerequisites, useful existing or available combos, then development and optional replacements. Replacements are limited to ordinary surplus duplicates, excluding gifted, mutated, reserved, Basic, mythic, event, active/planned-combo bees and ingredients/affected positions of the preferred available combo. The planner does not know actual gear, quest progress, honey, beequips, alt support or unrecognized active combos, and therefore does not dictate a complete optimal build. The optional SSA answer enables more specific blue guidance. The advisor never modifies the hive.
+
+Community sources, checked January 1, 2027:
+- [BSSMeta Hive Meta](https://bssmeta.org/guides/hive-meta), including the December 26, 2026 combo blue build (still being tested).
+- [BSSMeta Progression](https://bssmeta.org/guides/progression), early-game and post-SSA priorities.
+- [Timesaver December 31, 2026 combo guide](https://timesaver.gg/blog/bee-swarm-simulator-hive-combos), recent color-specific and mixed combo guidance.
+- [Bee Swarm Simulator Wiki: Hive Combos](https://beeswarmsimulatorwiki.com/wiki/hive-combos/), combo requirements and effects.
+
+Rules should be reviewed again after major patches, especially while the new combo meta stabilizes. The guides are community guidance, not official or in-game verified optimization.
 
 ## Local development
 
-From the repository root, run `python -m http.server 8704 --bind 127.0.0.1 --directory public` or use any static server. Open http://127.0.0.1:8704/ in a modern browser. Opening index.html directly from disk won't load the data files.
+From this folder run:
 
-To run the face recognition regression suite, serve the repository root with `python -m http.server 8704 --bind 127.0.0.1` and open http://127.0.0.1:8704/tests/recognition.html. The suite creates 276 test samples from the existing references without using player screenshots. It covers changes in scale, alignment, compression, lighting and partial obstruction.
+    python -m http.server 8704 --bind 127.0.0.1 --directory public
 
-The Rust grid detector and planner live in core/. To rebuild public/core.wasm after Rust changes, install Rust with rustup and run in PowerShell
+Open http://127.0.0.1:8704/. Opening index.html directly from disk does not load the catalog.
 
-```powershell
-rustup target add wasm32-unknown-unknown
-.\build.ps1
-```
+The existing web Rust core and prebuilt WebAssembly binary are unchanged. To rebuild the web binary only, install Rust with rustup and run:
+
+    rustup target add wasm32-unknown-unknown
+    .\build.ps1
+
+Tests: node tests/progression.test.js. Optional browser smoke test: python tests/smoke.py (requires Playwright and Chromium; set HIVE_TEST_BROWSER to the browser executable if necessary, and HIVE_TEST_SCREENSHOT to a local hive screenshot to exercise detection). For a standalone grid/level check on a local screenshot: `node tests/level-smoke.js path/to/hive.png` (requires Python and Pillow).
+
+The existing face regression suite remains available by serving the repository root and opening /tests/recognition.html. The suite uses synthetic samples only.
+
+## Cloudflare Workers
+
+The existing configuration targets the original Worker named hive-combo-checker-web (kept for deployment compatibility) and serves public/. The prebuilt WASM is present. No deployment has been performed. Set access policy before publishing; private GitHub code does not make a deployed application private.
 
 ## Credits
 
-[Face credits and individual sources](public/credits.txt) via [BSS Directory](https://bssdirectory.com/hive-builder) and Bee Swarm Simulator Wiki contributors. Face references and adaptations retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Combo data and effect descriptions come from the desktop checker. This is an unofficial fan tool.
+[Face credits and individual sources](public/credits.txt) via [BSS Directory](https://bssdirectory.com/hive-builder) and Bee Swarm Simulator Wiki contributors. Face reference adaptations retain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The existing combo catalog and effects come from the desktop checker data snapshot. This is an unofficial fan tool.

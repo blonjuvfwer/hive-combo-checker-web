@@ -570,8 +570,15 @@ function detect(frame) {
       "Couldn't find the hive. Try a clear screenshot with all five columns and level numbers visible.",
     );
   const board = Array(50).fill(null);
-  for (let [pos, x, y, locked] of g.cells)
-    board[pos] = identify(frame, g.pitch, x, y, locked);
+  for (let [pos, x, y, locked] of g.cells) {
+    const bee = identify(frame, g.pitch, x, y, locked);
+    // Optional level recognition must never prevent a successful face detection.
+    let level = null;
+    try { level = LevelReader.read(frame, g.pitch, x, y); } catch (error) {
+      console.warn("Level recognition unavailable for slot", pos, error);
+    }
+    board[pos] = { ...bee, level };
+  }
   return { board, pitch: g.pitch };
 }
 const loaded = setup();

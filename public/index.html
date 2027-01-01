@@ -3,9 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hive Combo Checker</title>
+    <title>Hive Utils</title>
     <link rel="stylesheet" href="style.css" />
     <script defer src="reader.js"></script>
+    <script defer src="level-templates.js"></script>
+    <script defer src="levels.js"></script>
+    <script defer src="progression.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -26,11 +29,11 @@
               stroke-linecap="round"
             />
           </svg>
-          Hive Combo Checker</a
+          Hive Utils</a
         >
         <nav>
           <button id="home" class="chosen">My hive</button
-          ><button id="library">Combo list</button>
+          ><button id="utilsNav" hidden>Utilities</button><button id="library">Combo list</button>
         </nav>
       </div>
     </header>
@@ -40,10 +43,9 @@
         <div class="splash">
           <div class="pitch">
             <span class="kicker">BEE SWARM SIMULATOR</span>
-            <h1>Find your next<br />hive combo<span>.</span></h1>
+            <h1>Get to know<br />your hive<span>.</span></h1>
             <p>
-              Paste a Hive View screenshot to see which combos you can build and
-              which bees to swap.
+              Import a Hive View screenshot to check combos, identify your hive type and plan your next upgrades.
             </p>
             <div class="drop">
               <button id="choose" class="primary">Choose screenshot</button
@@ -70,10 +72,9 @@
             </p>
           </section>
           <section>
-            <b>03 &nbsp; Plan your swaps</b>
+            <b>03 &nbsp; Choose a utility</b>
             <p>
-              Choose the combos you want to keep. Follow the final swaps in
-              order in Roblox.
+              Explore combos or a personalized hive progression plan.
             </p>
           </section>
         </div>
@@ -92,7 +93,7 @@
             ><button id="replace">New screenshot</button>
           </div>
         </div>
-        <div class="columns">
+        <div class="columns" id="workspaceColumns">
           <section class="card">
             <div class="bar">
               <h2 id="view">Your hive</h2>
@@ -104,11 +105,12 @@
               &nbsp; ◇ Reserved
             </div>
             <button id="review" class="primary" hidden></button>
+            <button id="bulkLevels">Set bee levels</button>
             <p id="hint">
               Select a cell to edit the original bee or confirm its traits.
             </p>
           </section>
-          <section class="card">
+          <section class="card" id="comboPanel">
             <div id="tabs" class="row"></div>
             <input
               id="search"
@@ -119,7 +121,27 @@
             <div id="results"></div>
             <div id="actions"></div>
           </section>
+          <section class="card review-panel" id="confirmPanel">
+            <h2>Review your hive</h2>
+            <p>Check every bee name, gifted star, level and combo outline. Select any slot to correct it. Red question marks need confirmation before you continue.</p>
+            <div id="reviewStatus" class="review-status"></div>
+            <p>Levels are estimated from your screenshot. You can set them individually or fill missing levels in one step. Unknown levels are allowed, but limit stage accuracy.</p>
+            <button id="confirmHive" class="primary">Confirm hive and continue</button>
+          </section>
         </div>
+      </section>
+      <section id="utils" hidden>
+        <div class="bar summary"><span id="utilsSummary"></span><button id="editHive">Edit hive</button></div>
+        <h1 class="page-title">Your hive utilities<span>.</span></h1>
+        <div class="utility-grid">
+          <article class="card utility"><div class="utility-icon">⬡</div><h2>Hive Combo Checker</h2><p>Find achievable combos, protect active groups and plan swaps.</p><button id="openCombos" class="primary">Check combos</button></article>
+          <article class="card utility"><div class="utility-icon blue">↗</div><h2>Hive Advisor</h2><p>Identify your hive type and progression stage, then optionally build a personalized upgrade plan.</p><button id="openAdvisor" class="primary">Analyze hive</button></article>
+        </div>
+      </section>
+      <section id="advisor" hidden>
+        <div class="bar summary"><span>Hive Advisor</span><button id="backUtils">All utilities</button></div>
+        <div id="profile"></div>
+        <div id="progressionView"></div>
       </section>
       <section id="catalog" hidden>
         <div class="bar summary">
@@ -147,7 +169,7 @@
       <span>Processed on this device · No screenshot uploads</span
       ><span
         ><a href="credits.txt" target="_blank" rel="noopener">Face credits</a>
-        &nbsp; · &nbsp; Made by <b title="Discord: @bloonthere">Bloon</b> · <span id="version">v1.1.0</span></span
+        &nbsp; · &nbsp; Made by <b title="Discord: @bloonthere">Bloon</b> · <span id="version">v1.2.0</span></span
       >
     </footer>
     <dialog id="edit">
@@ -159,6 +181,7 @@
         <div id="photo"></div>
         <label>Bee<select id="bee"></select></label>
         <label><input id="gift" type="checkbox" /> ★ Gifted</label>
+        <label>Bee level (blank if unknown)<input id="beeLevel" type="number" min="1" max="25" step="1" /></label>
         <label>Mutation<select id="mutation"></select></label>
         <label
           ><input id="lock" type="checkbox" /> Reserve for an active
@@ -171,6 +194,12 @@
         </div>
       </form>
     </dialog>
+    <dialog id="levelsDialog"><form id="levelsForm">
+      <h2>Set bee levels</h2><label>Level<input id="allLevel" type="number" min="1" max="25" step="1" required /></label>
+      <label><input id="overwriteLevels" type="checkbox" /> Replace every level, including detected levels</label>
+      <p>Leave unchecked to fill unknown levels only.</p>
+      <div class="row"><button type="button" class="close">Cancel</button><button class="primary">Apply levels</button></div>
+    </form></dialog>
     <dialog id="resize">
       <form id="sizing">
         <h2>Hive size</h2>

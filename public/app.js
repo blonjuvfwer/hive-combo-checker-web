@@ -14,7 +14,13 @@ let state = { board: Array(50).fill(null), release: [], plan: [] },
   imageSource,
   pitch,
   working = false,
-  libId;
+  libId,
+  confirmed = false,
+  workspaceMode = "review",
+  advisorContext = {ssa:"unknown"},
+  recommendations = [],
+  decisions = [],
+  advisorStarted = false;
 const effects = {
   "All effects": "",
   Pollen: "pollen",
@@ -49,12 +55,17 @@ function feedback(s = "") {
 }
 function show(id) {
   screen = id;
-  for (let name of ["intro", "workspace", "catalog"])
+  for (let name of ["intro", "workspace", "catalog", "utils", "advisor"])
     $(name).hidden = name !== id;
-  $("home").classList.toggle("chosen", id !== "catalog");
+  $("home").classList.toggle("chosen", id === "intro" || id === "workspace" && workspaceMode === "review");
+  $("utilsNav").hidden = !confirmed;
+  $("utilsNav").classList.toggle("chosen", id === "utils" || id === "advisor" || id === "workspace" && workspaceMode === "combo");
   $("library").classList.toggle("chosen", id === "catalog");
   $("tooltip").hidden = true;
   if (id === "catalog") catalog();
+  if(id === "workspace" && result) render();
+  if(id === "utils") $("utilsSummary").textContent = count()+" confirmed bees · "+state.board.filter(b=>Number.isInteger(b?.level)).length+" levels recorded";
+  if(id === "advisor") renderAdvisor();
 }
 const count = () => state.board.filter(Boolean).length;
 const pending = () => state.board.filter((b) => b?.uncertain).length;
@@ -163,7 +174,11 @@ function catalog() {
       .join("")}`,
   );
 }
+function resetAdvisor() {
+  recommendations = []; decisions = []; advisorStarted = false;
+}
 function recompute() {
+  resetAdvisor();
   // Guesses are visible for review, but cannot be used as sources or destinations.
   result = solve({
     board: state.board.map((b) =>
@@ -210,6 +225,14 @@ function render() {
   $("hint").textContent = todo
     ? "Red slots are excluded until confirmed. Check all gifted stars and combo borders."
     : "Select a bee to edit its original slot. Verify stars, outlines and mutations.";
+  const reviewing = workspaceMode === "review";
+  $("comboPanel").hidden = reviewing;
+  $("confirmPanel").hidden = !reviewing;
+  $("bulkLevels").hidden = !reviewing;
+  $("confirmHive").disabled = !!todo || !count();
+  const known = state.board.filter(b=>Number.isInteger(b?.level)).length;
+  $("reviewStatus").textContent = (count()-todo)+" / "+count()+" bees ready · "+known+" / "+count()+" levels recorded";
+  if(reviewing) { grid(null); return; }
   const tabs = {
     Available: ready,
     Active: result.groups.length,
@@ -284,7 +307,8 @@ function render() {
   grid(tab === "Available" ? step : null);
 }
 function grid(preview) {
-  const base = original || tab === "Active",
+  const reviewing = workspaceMode === "review",
+    base = reviewing || original || tab === "Active",
     cells = state.board.slice(),
     paint = {};
   for (let g of result.groups)
@@ -295,14 +319,14 @@ function grid(preview) {
       for (let [a, b] of g.swaps) [cells[a], cells[b]] = [cells[b], cells[a]];
       for (let i of g.cells) paint[i] = [hue(g.id), false, g.id];
     }
-  $("view").textContent = base
+  $("view").textContent = reviewing ? "Verify your hive" : base
     ? "Original hive"
     : preview
       ? "Combo preview"
       : state.plan.length
         ? "Planned hive"
         : "Your hive";
-  $("toggle").hidden = tab === "Active" || (!state.plan.length && !preview);
+  $("toggle").hidden = reviewing || tab === "Active" || (!state.plan.length && !preview);
   $("toggle").textContent = original ? "Preview" : "Original";
   const level = (i) => (i % 10) + (Math.floor(i / 10) % 2) * 0.5;
   const top = Math.max(...cells.map((b, i) => (b ? level(i) : 0))),
@@ -323,7 +347,7 @@ function grid(preview) {
               : b.gifted
                 ? "--fill:#fff4ce;--rim:#eabd4d;"
                 : "";
-        return `<button class="cell ${b.uncertain ? "warn" : ""}" data-slot="${i}" title="${address(i)} · ${b.name || "Unknown"}${id ? " · " + idMap[id].name : ""}" style="${style}left:${50 + ((Math.floor(i / 10) - 2) * 100) / 5.32}%;top:${(100 * (top + 0.56 - level(i))) / h}%"><span><small>${address(i)} ${b.gifted ? "<em>★</em>" : ""}${b.locked && (!paint[i] || !faint) ? "◇" : ""}${b.mutation ? "+" : ""}</small><i>${b.name || "Unknown"}${b.uncertain ? "<b> ?</b>" : ""}</i></span></button>`;
+        return `<button class="cell ${b.uncertain ? "warn" : ""}" data-slot="${i}" title="${address(i)} · ${b.name || "Unknown"}${id ? " · " + idMap[id].name : ""}" style="${style}left:${50 + ((Math.floor(i / 10) - 2) * 100) / 5.32}%;top:${(100 * (top + 0.56 - level(i))) / h}%"><span><small>${address(i)} · L${b.level ?? "?"} ${b.gifted ? "<em>★</em>" : ""}${b.locked && (!paint[i] || !faint) ? "◇" : ""}${b.mutation ? "+" : ""}</small><i>${b.name || "Unknown"}${b.uncertain ? "<b> ?</b>" : ""}</i></span></button>`;
       })
       .join(""),
   );
@@ -336,6 +360,7 @@ function edit(p) {
   $("gift").checked = b.gifted;
   $("lock").checked = b.locked;
   $("mutation").value = b.mutation;
+  $("beeLevel").value = b.level ?? "";
   html("photo", "");
   if (imageSource && b.x != null) {
     const c = canvas(170, 150);
@@ -362,6 +387,8 @@ function edit(p) {
 }
 function newBoard(board, source, d) {
   state = { board, release: [], plan: [] };
+  confirmed = false; workspaceMode = "review"; advisorContext = {ssa:"unknown"}; resetAdvisor();
+  result = null;
   imageSource = source;
   pitch = d;
   selected = null;
@@ -415,6 +442,7 @@ $("sizing").onsubmit = (e) => {
     let p = 10 * (i % 5) + Math.floor(i / 5);
     next[p] = state.board[p] || {
       name: "",
+      level: null,
       uncertain: true,
       gifted: false,
       mutation: "",
@@ -441,6 +469,7 @@ $("editor").onsubmit = (e) => {
     gifted: $("gift").checked,
     locked: $("lock").checked,
     mutation: $("mutation").value,
+    level: $("beeLevel").value ? Number($("beeLevel").value) : null,
     uncertain: false,
   });
   $("edit").close();
@@ -453,7 +482,26 @@ $("toggle").onclick = () => {
 };
 $("review").onclick = () => edit(state.board.findIndex((b) => b?.uncertain));
 $("manual").onclick = $("size").onclick = size;
-$("home").onclick = () => show(count() ? "workspace" : "intro");
+function openReview() {
+  workspaceMode="review"; original=true; show(count()?"workspace":"intro");
+}
+$("home").onclick = openReview;
+$("editHive").onclick = openReview;
+$("utilsNav").onclick = $("backUtils").onclick = () => show(confirmed?"utils":"intro");
+$("confirmHive").onclick = () => {
+  if(pending()||!count())return;
+  confirmed=true; feedback(); show("utils");
+};
+$("openCombos").onclick = () => {workspaceMode="combo"; show("workspace");};
+$("openAdvisor").onclick = () => show("advisor");
+$("bulkLevels").onclick = () => {$("allLevel").value=""; $("overwriteLevels").checked=false; $("levelsDialog").showModal();};
+$("levelsForm").onsubmit = e => {
+  e.preventDefault();
+  const level=Number($("allLevel").value);
+  if(!Number.isInteger(level)||level<1||level>25)return;
+  for(const b of state.board)if(b&&($("overwriteLevels").checked||!Number.isInteger(b.level)))b.level=level;
+  $("levelsDialog").close(); resetAdvisor(); render();
+};
 $("library").onclick = () => show("catalog");
 $("choose").onclick = $("replace").onclick = () => $("file").click();
 $("file").onchange = (e) => scan(e.target.files[0]);
@@ -541,9 +589,7 @@ function help(e) {
     return;
   }
   const box = e.target.getBoundingClientRect();
-  tip.textContent =
-    `${idMap[id].name}\nDiscovery reward: ${rewards[id]}\n\n` +
-    bonuses[id].split(" · ").join("\n");
+  tip.textContent = `${idMap[id].name}\nDiscovery reward: ${rewards[id]}\n\n` + bonuses[id].split(" · ").join("\n");
   tip.hidden = false;
   tip.style.left =
     Math.max(5, Math.min(innerWidth - tip.offsetWidth - 8, box.left)) + "px";
@@ -555,6 +601,59 @@ function help(e) {
 document.onmouseover = help;
 document.onfocusin = help;
 document.addEventListener("scroll", () => (tip.hidden = true), true);
+
+function renderAdvisor(){
+  const a=HiveAdvisor.analyze(state.board);
+  const fmt=n=>n==null?"Unknown":n.toFixed(1).replace(/\.0$/,"");
+  const stat=(name,value)=>`<div class="metric"><small>${name}</small><b>${value}</b></div>`;
+  html("profile",`<div class="card profile-card">
+    <div class="bar"><div><small>Detected hive type</small><h1 class="page-title type-${a.type.toLowerCase()}">${a.type} hive</h1><h2>${a.stage}</h2></div><div class="stage-note">Estimate from bee composition and levels only. Gear, SSA, quests and play style may change your actual stage.</div></div>
+    <div class="metrics">${stat("Bees",a.n)}${stat("Average level",fmt(a.mean))}${stat("Median level",fmt(a.median))}${stat("Levels recorded",a.levels.length+" / "+a.n)}</div>
+    <div class="composition" aria-label="Bee colors">${Object.entries(a.colors).filter(([,v])=>v).map(([k,v])=>`<span class="segment ${k.toLowerCase()}" style="width:${v/a.n*100}%"></span>`).join("")}</div>
+    <div class="color-key">${Object.entries(a.colors).map(([k,v])=>`<span><i class="${k.toLowerCase()}"></i>${k}: ${v}</span>`).join("")}</div>
+    <p>Core bees: ${a.bcore} Buoyant/Tadpole · ${a.rcore} Precise/Spicy · ${a.wcore} Vector. ${a.reliable?"Level coverage is sufficient for an approximate stage.":"Not enough recorded levels for a reliable stage."}</p>
+    </div>
+    <section class="card context-card"><h2>Recommended progression</h2><p>Optional: review individual suggestions and create an ordered list of the changes you choose.</p><label>Do you have a suitable Supreme Star Amulet?<select id="ssaContext"><option value="unknown">Not sure / prefer not to say</option><option value="no">No</option><option value="yes">Yes (appropriate passive for my hive)</option></select></label>
+    <button id="startProgression" class="primary">${advisorStarted?"Restart recommendations":"View recommendations"}</button>
+    <p class="source-notes">Community guidance checked 1 Jan 2027. Combo meta is new and may change. <a href="${HiveAdvisor.sources.meta}" target="_blank" rel="noopener">Hive builds</a> · <a href="${HiveAdvisor.sources.progression}" target="_blank" rel="noopener">Progression</a> · <a href="${HiveAdvisor.sources.combos}" target="_blank" rel="noopener">Recent combo guide</a></p></section>`);
+  $("ssaContext").value=advisorContext.ssa;
+  $("ssaContext").onchange=e=>{advisorContext.ssa=e.target.value;resetAdvisor();renderAdvisor();};
+  $("startProgression").onclick=()=>{
+    recommendations=HiveAdvisor.recommendations(state.board,result,idMap,advisorContext);
+    decisions=[];advisorStarted=true;renderAdvisor();
+    $("progressionView").scrollIntoView({behavior:"smooth",block:"start"});
+  };
+  renderProgression();
+}
+function advisorHive(highlight) {
+  const slots=state.board.flatMap((b,p)=>b?[{...b,p}]:[]);
+  const max=Math.max(...slots.map(b=>b.p%10+(Math.floor(b.p/10)%2)*.5),0);
+  const h=max+1.12;
+  return `<div class="advisor-grid" style="aspect-ratio:5.32/${h};max-width:${Math.min(440,430*5.32/h)}px">${slots.map(b=>{
+    const color=HiveAdvisor.colorOf(b.name).toLowerCase(),is=highlight.includes(b.p);
+    return `<div class="cell advisor-cell ${color} ${is?"highlight":""}" title="${address(b.p)} ${b.name} level ${b.level??"unknown"}" style="left:${50+(Math.floor(b.p/10)-2)*100/5.32}%;top:${100*(max+.56-b.p%10-(Math.floor(b.p/10)%2)*.5)/h}%"><span><small>${address(b.p)} · L${b.level??"?"}</small><i>${b.name}</i></span></div>`;
+  }).join("")}</div>`;
+}
+function renderProgression(){
+  if(!advisorStarted){html("progressionView","");return;}
+  const i=decisions.length,r=recommendations[i];
+  if(!r){
+    const accepted=recommendations.filter((_,j)=>decisions[j]);
+    html("progressionView",`<section class="card progression-card"><h2>Your progression plan</h2><p>${accepted.length} accepted · ${recommendations.length-accepted.length} skipped. Work through the accepted steps in order; these are suggestions, not automatic changes.</p>
+      ${accepted.length?`<ol class="plan-list">${accepted.map(s=>`<li><b>${s.title}</b><p>${s.reason}</p>${s.slots.length?`<small>Slots: ${s.slots.map(address).join(", ")}</small>`:""}</li>`).join("")}</ol>`:"<p>No recommendations accepted.</p>"}
+      <div class="row"><button id="undoDecision" ${i?"":"disabled"}>Back one step</button><button id="restartPlan">Review again</button></div></section>`);
+    $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
+    $("restartPlan").onclick=()=>{decisions=[];renderProgression();};
+    return;
+  }
+  html("progressionView",`<section class="card progression-card"><div class="bar"><h2>Review recommendation</h2><small>${i+1} of ${recommendations.length}</small></div><progress value="${i}" max="${recommendations.length}"></progress>
+    <div class="rec-layout"><div><span class="rec-kind">${r.kind}</span><h2>${r.title}</h2><p>${r.reason}</p>${r.slots.length?`<p><b>Original slots:</b> ${r.slots.map(p=>address(p)+" ("+state.board[p]?.name+")").join(", ")}</p>`:""}<p><a href="${HiveAdvisor.sources[r.source]}" target="_blank" rel="noopener">Read guidance</a></p></div>
+    ${r.slots.length?`<div>${advisorHive(r.slots)}<div class="legend">Highlighted cells are affected or protected.</div></div>`:""}</div>
+    <div class="bar"><button id="undoDecision" ${i?"":"disabled"}>Back</button><div class="row"><button id="skipRec">Skip</button><button id="acceptRec" class="primary">Accept</button></div></div></section>`);
+  $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
+  $("skipRec").onclick=()=>{decisions.push(false);renderProgression();};
+  $("acceptRec").onclick=()=>{decisions.push(true);renderProgression();};
+}
 $("library").disabled = $("manual").disabled = true;
 loaded
   .then(() => {

@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const A=require('../public/progression.js');
+const names=(list,level=10)=>Array.from({length:50},(_,i)=>list[i]?{name:list[i],level,gifted:false,locked:false,mutation:''}:null);
+const mixed=names(['Music','Carpenter','Tabby',...Array(5).fill('Demon'),...Array(5).fill('Lion'),...Array(6).fill('Shy'),...Array(6).fill('Diamond'),...Array(4).fill('Frosty')]);
+assert.equal(A.analyze(mixed).type,'Mixed');
+const blue=names([...Array(18).fill('Buoyant'),...Array(10).fill('Tadpole'),...Array(6).fill('Diamond'),...Array(4).fill('Music'),...Array(7).fill('Commander')],17);
+assert.equal(A.analyze(blue).type,'Blue');
+assert.equal(A.analyze(blue).stage,'Developing blue');
+const red=names([...Array(12).fill('Precise'),...Array(12).fill('Spicy'),...Array(10).fill('Vector'),...Array(10).fill('Music')],20);
+assert.equal(A.analyze(red).type,'Red');
+const white=names([...Array(19).fill('Vector'),...Array(7).fill('Precise'),...Array(5).fill('Baby'),...Array(14).fill('Music')],20);
+assert.equal(A.analyze(white).type,'White');
+const missing=blue.map(b=>b&&({...b,level:null}));
+assert.equal(A.analyze(missing).stage,'Stage uncertain');
+const result={groups:[{id:'a',cells:[3,4,5]}],history:[{id:'b',cells:[6],swaps:[[7,8]]}],ready:[]};
+mixed[9].gifted=true;mixed[10].locked=true;mixed[11].mutation='Energy';
+const recs=A.recommendations(mixed,result,{a:{name:'Active combo'},b:{name:'Planned combo'}});
+const replacements=recs.filter(r=>r.kind==='Optional replacement');
+assert.ok(replacements.length);
+assert.ok(replacements.every(r=>!r.slots.some(p=>[3,4,5,6,7,8,9,10,11].includes(p))));
+assert.ok(recs.every((r,i)=>!i||r.priority>=recs[i-1].priority));
+assert.ok(replacements.every(r=>r.slots.every(p=>!mixed[p].gifted&&!mixed[p].locked&&!mixed[p].mutation)));
+const preSsa=A.recommendations(blue,{groups:[],history:[],ready:[]},{},{ssa:'no'});
+assert.ok(preSsa.some(r=>r.id==='ssa'));
+assert.ok(!preSsa.some(r=>r.kind==='Optional replacement'));
+console.log('Hive Advisor tests passed.');
+
