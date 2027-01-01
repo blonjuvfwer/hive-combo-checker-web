@@ -5,12 +5,12 @@ A browser-only successor to Hive Combo Checker Web. The standalone Windows Hive 
 ## Workflow
 
 1. Open Hive View, move the pointer away and capture all five columns with level numbers visible. Paste, drop or choose a PNG, JPEG or WebP. You can alternatively build a hive manually.
-2. Review red question marks, verify the bee names, gifted stars, combo outlines and mutations. Levels are read locally using best-effort digit matching; check them against the screenshot. Select any slot to correct it or use **Set bee levels** to fill unknowns or set every level. Unknown levels are permitted.
+2. Review red question marks, verify the bee names, gifted stars, combo outlines and mutations. Levels are read locally using best-effort digit matching; check them against the screenshot. Use **Review uncertain levels** to step through highlighted cells with a magnified digit crop and optional OCR suggestion, or **Set bee levels** to fill unknowns or set every level. The level review does not confirm uncertain bee identities. Unknown levels are permitted.
 3. Confirm the hive to open the utilities page. **My hive** returns to review; the confirmed hive is shared between both tools.
 4. **Hive Combo Checker**: explore available and active combos, reserve or release groups, inspect traits, preview and add swaps. The independent 204-combo catalog remains available before importing a hive, with discovery rewards and effects searchable by name.
 5. **Hive Advisor**: inspect the estimated mixed, blue, red or white hive type, level coverage and stage. Optionally indicate whether you have a suitable Supreme Star Amulet, then choose **View recommendations**. Accept or skip each recommendation to produce an ordered plan. Highlighted hexagons identify affected original slots. No changes are made automatically.
 
-The app processes screenshots locally. It does not upload images, control Roblox or save the session across reloads. Face matching includes color-aware and beequip-aware recognition. Screenshot identification and gifted/outline inference are imperfect; always confirm the review. Level OCR is an estimate, not a guarantee. If it cannot confidently read a level, the value remains unknown.
+The app processes screenshots locally. It does not upload images, control Roblox or save the session across reloads. Face matching includes color-aware and beequip-aware recognition. Gifted detection checks individual visible rim sides, distinguishing neon trim from ordinary gold and combo stripes; partially covered rims may be flagged for manual review. Level recognition handles shadowed and mutation-colored digits with separate confidence and review states. Screenshot identification and gifted/outline inference are imperfect; always confirm the review. Level OCR is an estimate, not a guarantee. If it cannot confidently read a level, the value remains unknown.
 
 ## Advisor methodology
 

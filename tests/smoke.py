@@ -19,11 +19,28 @@ try:
       page.locator('#file').set_input_files(screenshot)
       page.wait_for_function('!working',timeout=60000)
       assert page.locator('#workspace').is_visible(),page.locator('#msg').inner_text()
-      print('detected',page.evaluate('state.board.filter(Boolean).map(b=>[b.name,b.level,b.uncertain])'))
+      print('detected',page.evaluate('state.board.filter(Boolean).map(b=>[b.name,b.level,b.uncertain,b.gifted,b.giftedUncertain])'))
     else:
       page.locator('#manual').click()
       page.locator('#sizing button.primary').click()
       page.wait_for_selector('#workspace')
+    if screenshot and page.locator('#reviewLevels').is_visible():
+      page.locator('#reviewLevels').click()
+      assert page.locator('#levelReviewPhoto canvas').count()==1
+      assert page.locator('#levelReviewZoom canvas').count()==1
+      page.locator('#levelReviewDialog button.close').click()
+    if not screenshot:
+      assert page.locator('#reviewLevels').inner_text()=='Review 25 uncertain levels'
+      page.locator('#reviewLevels').click()
+      assert 'A1' in page.locator('#levelReviewTitle').inner_text()
+      page.locator('#reviewLevelInput').fill('8')
+      page.locator('#levelReviewForm button[type=submit]').click()
+      assert 'A2' in page.locator('#levelReviewTitle').inner_text()
+      page.locator('#skipLevel').click()
+      assert 'A3' in page.locator('#levelReviewTitle').inner_text()
+      page.locator('#levelReviewDialog button.close').click()
+      assert page.locator('#reviewLevels').inner_text()=='Review 24 uncertain levels'
+      assert page.evaluate('state.board[0].uncertain && state.board[0].level===8')
     assert page.locator('#confirmHive').is_disabled()
     page.locator('#review').click()
     page.locator('#bee').select_option('Music')
@@ -50,7 +67,7 @@ try:
     page.locator('#library').click()
     assert '204' in page.locator('#total').inner_text()
     assert 'Discovery reward' in page.locator('#details').inner_text()
-    assert page.locator('#version').inner_text()=='v1.2.0'
+    assert page.locator('#version').inner_text()=='v1.2.1'
     assert not errors, errors
     browser.close()
     print('Browser smoke test passed')

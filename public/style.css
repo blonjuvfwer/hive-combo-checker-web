@@ -573,3 +573,11 @@ body.drag {
 .plan-list {padding-left:24px}
 .plan-list li {padding:12px 0;border-bottom:1px solid var(--line)}
 @media(max-width:700px){.utility-grid,.rec-layout:has(.advisor-grid){grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-card,.context-card,.progression-card{padding:16px}}
+.level-review-button {display:block;margin:10px auto;background:#fff1cc;border-color:#d9a338;color:#75470b;font-weight:700}
+.level-review-button:hover {background:#ffe5a3;border-color:#b67b15;color:#653b08}
+.cell .level-tag {font-weight:600;color:inherit}
+.cell.level-warn .level-tag {background:#ffde87;color:#704000;padding:0 3px;border-radius:3px;white-space:nowrap}
+.cell.level-warn:not(.warn) {--rim:#d8a443!important}
+.level-preview-row {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.level-preview-row canvas {max-width:100%;object-fit:contain;display:block;border-radius:8px;border:1px solid var(--line)}
+#reviewLevelInput {display:block;width:100%;margin-top:5px}

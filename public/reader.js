@@ -478,68 +478,10 @@ function identify(frame, p, x, y, locked) {
       changed = true;
     }
   }
-  // Yellow trim must be separate from the normal gold frame and the face.
-  const vertices = [
-    [0.69, 0],
-    [0.345, 0.5],
-    [-0.345, 0.5],
-    [-0.69, 0],
-    [-0.345, -0.5],
-    [0.345, -0.5],
-  ];
-  let hits = 0,
-    partial = 0,
-    strongestSide = 0;
-  const yellow = (i) =>
-    data[i] > 183 &&
-    data[i + 1] > data[i] * 0.952 &&
-    data[i + 2] < data[i] * 0.29;
-  for (let side = 0; side < 6; side++) {
-    let count = 0;
-    for (let j = 2; j <= 10; j++) {
-      const v = vertices[side],
-        u = vertices[(side + 1) % 6],
-        a = v[0] + ((u[0] - v[0]) * j) / 12,
-        b = v[1] + ((u[1] - v[1]) * j) / 12;
-      let band = 0;
-      for (let k = 57; k <= 80; k += 2) {
-        const i = at((a * k) / 100, (b * k) / 100);
-        band = yellow(i) ? band + 1 : 0;
-        if (
-          band >= 3 &&
-          !yellow(at(a * 0.52, b * 0.52)) &&
-          !yellow(at(a * 0.48, b * 0.48))
-        ) {
-          count++;
-          break;
-        }
-      }
-    }
-    strongestSide = Math.max(strongestSide, count);
-    if (count >= 5) hits++;
-    if (count >= 3) partial++;
-  }
   const [[name, rank, score], [, second]] = scores;
-  // On small hives a narrow inner rim may disappear during resampling.
-  // Check the outer glow only when a yellow cell or combo cannot explain it.
-  let glow = 0;
-  const rimTier = item?.tier ?? tier;
-  if (!locked && rimTier && rimTier !== "Epic" && hits < 3) {
-    for (let side = 0; side < 6; side++) {
-      const [x0, y0] = vertices[side], [x1, y1] = vertices[(side + 1) % 6];
-      for (let j = 0; j < 10; j++) {
-        for (const radius of [0.82, 0.87, 0.92]) {
-          const i = at(radius * (x0 + (x1 - x0) * j / 10), radius * (y0 + (y1 - y0) * j / 10));
-          if (data[i] >= 235 && data[i+1] >= 244 && data[i+2] < 70) glow++;
-        }
-      }
-    }
-  }
-  // With an obstructed rim, require stronger glow for a shorter yellow band
-  // and corroborate the background with the recognised face.
-  const rimMatch = tiers[item?.tier ?? tier]?.includes(name) &&
-    ((glow >= 15 && partial >= 1) || (glow >= 20 && strongestSide >= 2));
-  const gifted = hits >= 3 || (glow >= 17 && partial >= 1) || Boolean(rimMatch);
+  const giftedResult=GiftedReader.inspect(frame,p,x,y,tiers.Epic.includes(name),locked);
+  const gifted=giftedResult.gifted;
+  const hits=giftedResult.near;
   const uncertain =
     score < 0.62 ||
     (changed && (score < 0.78 || newMargin < 0.13 || first[1] - previous[1] > 0.08)) ||
@@ -547,13 +489,14 @@ function identify(frame, p, x, y, locked) {
     // was mistaken for part of the face. Leave such cases for review.
     (score < 0.85 && tier === detailed.tier && tiers[tier] && !tiers[tier].includes(name)) ||
     rank - second < 0.075 ||
-    (partial >= 2 && !gifted) ||
+    giftedResult.uncertain ||
     p < 40;
   return {
     name,
     score,
     margin: Math.max(0, rank - second),
     gifted,
+    giftedUncertain: giftedResult.uncertain,
     hits,
     locked,
     uncertain,
@@ -573,11 +516,11 @@ function detect(frame) {
   for (let [pos, x, y, locked] of g.cells) {
     const bee = identify(frame, g.pitch, x, y, locked);
     // Optional level recognition must never prevent a successful face detection.
-    let level = null;
-    try { level = LevelReader.read(frame, g.pitch, x, y); } catch (error) {
+    let levelInfo = {level:null,candidate:null,uncertain:true};
+    try { levelInfo = LevelReader.inspect(frame, g.pitch, x, y); } catch (error) {
       console.warn("Level recognition unavailable for slot", pos, error);
     }
-    board[pos] = { ...bee, level };
+    board[pos] = { ...bee, level:levelInfo.level, levelCandidate:levelInfo.candidate, levelUncertain:levelInfo.uncertain };
   }
   return { board, pitch: g.pitch };
 }

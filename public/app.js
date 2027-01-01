@@ -20,7 +20,8 @@ let state = { board: Array(50).fill(null), release: [], plan: [] },
   advisorContext = {ssa:"unknown"},
   recommendations = [],
   decisions = [],
-  advisorStarted = false;
+  advisorStarted = false,
+  levelReviewQueue = [], levelReviewPosition = null;
 const effects = {
   "All effects": "",
   Pollen: "pollen",
@@ -219,6 +220,9 @@ function render() {
     ready + " available",
     todo + " to review",
   ].join("   ·   ");
+  const levelTodo = state.board.filter(needsLevelReview).length;
+  $("reviewLevels").hidden = !levelTodo || workspaceMode !== "review";
+  $("reviewLevels").textContent = "Review " + levelTodo + " uncertain level" + (levelTodo === 1 ? "" : "s");
   $("review").hidden = !todo;
   $("review").textContent =
     "Review " + todo + " uncertain " + (todo === 1 ? "slot" : "slots");
@@ -230,8 +234,8 @@ function render() {
   $("confirmPanel").hidden = !reviewing;
   $("bulkLevels").hidden = !reviewing;
   $("confirmHive").disabled = !!todo || !count();
-  const known = state.board.filter(b=>Number.isInteger(b?.level)).length;
-  $("reviewStatus").textContent = (count()-todo)+" / "+count()+" bees ready · "+known+" / "+count()+" levels recorded";
+  const known = state.board.filter(b=>b&&!needsLevelReview(b)).length;
+  $("reviewStatus").textContent = (count()-todo)+" / "+count()+" bees ready · "+known+" / "+count()+" levels recorded" + (levelTodo ? " / "+levelTodo+" to review" : "");
   if(reviewing) { grid(null); return; }
   const tabs = {
     Available: ready,
@@ -347,7 +351,7 @@ function grid(preview) {
               : b.gifted
                 ? "--fill:#fff4ce;--rim:#eabd4d;"
                 : "";
-        return `<button class="cell ${b.uncertain ? "warn" : ""}" data-slot="${i}" title="${address(i)} · ${b.name || "Unknown"}${id ? " · " + idMap[id].name : ""}" style="${style}left:${50 + ((Math.floor(i / 10) - 2) * 100) / 5.32}%;top:${(100 * (top + 0.56 - level(i))) / h}%"><span><small>${address(i)} · L${b.level ?? "?"} ${b.gifted ? "<em>★</em>" : ""}${b.locked && (!paint[i] || !faint) ? "◇" : ""}${b.mutation ? "+" : ""}</small><i>${b.name || "Unknown"}${b.uncertain ? "<b> ?</b>" : ""}</i></span></button>`;
+        return `<button class="cell ${b.uncertain ? "warn" : ""} ${reviewing && needsLevelReview(b) ? "level-warn" : ""}" data-slot="${i}" title="${address(i)} · ${b.name || "Unknown"}${id ? " · " + idMap[id].name : ""}" style="${style}left:${50 + ((Math.floor(i / 10) - 2) * 100) / 5.32}%;top:${(100 * (top + 0.56 - level(i))) / h}%"><span><small>${address(i)} · <b class="level-tag">L${needsLevelReview(b) ? "?" : b.level}</b> ${b.gifted ? "<em>★</em>" : ""}${b.locked && (!paint[i] || !faint) ? "◇" : ""}${b.mutation ? "+" : ""}</small><i>${b.name || "Unknown"}${b.uncertain ? "<b> ?</b>" : ""}</i></span></button>`;
       })
       .join(""),
   );
@@ -380,6 +384,7 @@ function edit(p) {
   $("advice").textContent = b.uncertain
     ? "Confirm the face, gifted star and combo outline. This slot is excluded until confirmed."
     : "These changes apply to the current hive only.";
+  if (b.giftedUncertain) $("advice").textContent = "Gifted rim may be hidden by a combo border. Verify the star carefully. " + $("advice").textContent;
   if (b.beequip) {
     $("advice").textContent = "A possible beequip covers part of this face. " + $("advice").textContent;
   }
@@ -389,6 +394,7 @@ function newBoard(board, source, d) {
   state = { board, release: [], plan: [] };
   confirmed = false; workspaceMode = "review"; advisorContext = {ssa:"unknown"}; resetAdvisor();
   result = null;
+  levelReviewQueue=[]; levelReviewPosition=null;
   imageSource = source;
   pitch = d;
   selected = null;
@@ -470,6 +476,9 @@ $("editor").onsubmit = (e) => {
     locked: $("lock").checked,
     mutation: $("mutation").value,
     level: $("beeLevel").value ? Number($("beeLevel").value) : null,
+    levelUncertain: !$("beeLevel").value,
+    levelCandidate: null,
+    giftedUncertain: false,
     uncertain: false,
   });
   $("edit").close();
@@ -494,12 +503,57 @@ $("confirmHive").onclick = () => {
 };
 $("openCombos").onclick = () => {workspaceMode="combo"; show("workspace");};
 $("openAdvisor").onclick = () => show("advisor");
+function needsLevelReview(b) {
+  return !!b && (!Number.isInteger(b.level) || b.levelUncertain === true);
+}
+function nextLevelReview() {
+  const p = levelReviewQueue.shift();
+  if(p == null) {
+    levelReviewPosition = null;
+    if($("levelReviewDialog").open) $("levelReviewDialog").close();
+    const remaining=state.board.filter(needsLevelReview).length;
+    feedback(remaining ? remaining+" level"+(remaining===1?" remains":"s remain")+" to review." : "All bee levels reviewed.");
+    render(); return;
+  }
+  levelReviewPosition=p;
+  const b=state.board[p], remaining=state.board.filter(needsLevelReview).length;
+  $("levelReviewTitle").textContent="Level: "+address(p)+(b.name?" ("+b.name+")":"");
+  $("levelReviewStatus").textContent=remaining+" uncertain level"+(remaining===1?"":"s")+" remaining";
+  $("levelReviewSuggestion").textContent=Number.isInteger(b.levelCandidate)?"Possible reading: "+b.levelCandidate+". Check the screenshot before accepting.":"No reliable reading. Enter the level if visible, or skip it.";
+  $("reviewLevelInput").value=b.levelCandidate ?? b.level ?? "";
+  html("levelReviewPhoto","");html("levelReviewZoom","");
+  if(imageSource && b.x != null){
+    const draw=(id,w,h,dx,dy,sw,sh)=>{
+      const c=canvas(w,h);
+      c.imageSmoothingEnabled=false;
+      c.drawImage(imageSource,b.x+dx*pitch,b.y+dy*pitch,sw*pitch,sh*pitch,0,0,w,h);
+      $(id).append(c.canvas);
+    };
+    draw("levelReviewPhoto",156,132,-.69,-.57,1.38,1.14);
+    draw("levelReviewZoom",124,108,-.70,-.30,.65,.57);
+  }
+  if(!$("levelReviewDialog").open)$("levelReviewDialog").showModal();
+  $("reviewLevelInput").focus();
+  $("reviewLevelInput").select();
+}
+$("reviewLevels").onclick=()=>{
+  levelReviewQueue=state.board.flatMap((b,p)=>needsLevelReview(b)?[p]:[]);
+  nextLevelReview();
+};
+$("levelReviewForm").onsubmit=e=>{
+  e.preventDefault();
+  const level=Number($("reviewLevelInput").value);
+  if(levelReviewPosition==null||!Number.isInteger(level)||level<1||level>25)return;
+  const b=state.board[levelReviewPosition];
+  b.level=level;b.levelUncertain=false;b.levelCandidate=null;resetAdvisor();render();nextLevelReview();
+};
+$("skipLevel").onclick=()=>nextLevelReview();
 $("bulkLevels").onclick = () => {$("allLevel").value=""; $("overwriteLevels").checked=false; $("levelsDialog").showModal();};
 $("levelsForm").onsubmit = e => {
   e.preventDefault();
   const level=Number($("allLevel").value);
   if(!Number.isInteger(level)||level<1||level>25)return;
-  for(const b of state.board)if(b&&($("overwriteLevels").checked||!Number.isInteger(b.level)))b.level=level;
+  for(const b of state.board)if(b&&($("overwriteLevels").checked||needsLevelReview(b))){b.level=level;b.levelUncertain=false;b.levelCandidate=null;}
   $("levelsDialog").close(); resetAdvisor(); render();
 };
 $("library").onclick = () => show("catalog");

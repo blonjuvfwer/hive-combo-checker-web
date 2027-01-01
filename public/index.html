@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hive Utils</title>
     <link rel="stylesheet" href="style.css" />
+    <script defer src="gifted.js"></script>
     <script defer src="reader.js"></script>
     <script defer src="level-templates.js"></script>
     <script defer src="levels.js"></script>
@@ -105,6 +106,7 @@
               &nbsp; ◇ Reserved
             </div>
             <button id="review" class="primary" hidden></button>
+            <button id="reviewLevels" class="level-review-button" hidden></button>
             <button id="bulkLevels">Set bee levels</button>
             <p id="hint">
               Select a cell to edit the original bee or confirm its traits.
@@ -125,7 +127,7 @@
             <h2>Review your hive</h2>
             <p>Check every bee name, gifted star, level and combo outline. Select any slot to correct it. Red question marks need confirmation before you continue.</p>
             <div id="reviewStatus" class="review-status"></div>
-            <p>Levels are estimated from your screenshot. You can set them individually or fill missing levels in one step. Unknown levels are allowed, but limit stage accuracy.</p>
+            <p>Levels are estimated from your screenshot. Use the amber level review button to go through unread or uncertain digits one at a time, or set levels in bulk. Unknown levels are allowed, but limit stage accuracy.</p>
             <button id="confirmHive" class="primary">Confirm hive and continue</button>
           </section>
         </div>
@@ -169,7 +171,7 @@
       <span>Processed on this device · No screenshot uploads</span
       ><span
         ><a href="credits.txt" target="_blank" rel="noopener">Face credits</a>
-        &nbsp; · &nbsp; Made by <b title="Discord: @bloonthere">Bloon</b> · <span id="version">v1.2.0</span></span
+        &nbsp; · &nbsp; Made by <b title="Discord: @bloonthere">Bloon</b> · <span id="version">v1.2.1</span></span
       >
     </footer>
     <dialog id="edit">
@@ -194,6 +196,14 @@
         </div>
       </form>
     </dialog>
+    <dialog id="levelReviewDialog"><form id="levelReviewForm">
+      <div class="bar"><h2 id="levelReviewTitle">Review level</h2><button type="button" class="close">Close</button></div>
+      <p id="levelReviewStatus" aria-live="polite"></p>
+      <div class="level-preview-row"><div id="levelReviewPhoto"></div><div id="levelReviewZoom"></div></div>
+      <p id="levelReviewSuggestion"></p>
+      <label>Bee level<input id="reviewLevelInput" type="number" min="1" max="25" step="1" required inputmode="numeric" /></label>
+      <div class="row"><button type="button" id="skipLevel">Skip for now</button><button type="submit" class="primary">Confirm &amp; next</button></div>
+    </form></dialog>
     <dialog id="levelsDialog"><form id="levelsForm">
       <h2>Set bee levels</h2><label>Level<input id="allLevel" type="number" min="1" max="25" step="1" required /></label>
       <label><input id="overwriteLevels" type="checkbox" /> Replace every level, including detected levels</label>
