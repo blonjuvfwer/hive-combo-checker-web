@@ -355,6 +355,9 @@ function edit(p) {
   $("advice").textContent = b.uncertain
     ? "Confirm the face, gifted star and combo outline. This slot is excluded until confirmed."
     : "These changes apply to the current hive only.";
+  if (b.beequip) {
+    $("advice").textContent = "A possible beequip covers part of this face. " + $("advice").textContent;
+  }
   $("edit").showModal();
 }
 function newBoard(board, source, d) {

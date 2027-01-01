@@ -162,7 +162,70 @@ for (const scale of [0.68, 0.76, 0.84, 0.92, 1.0])
       );
     }
 
-function detailedMatch(at, data, tierHint) {
+// Look for a compact object crossing the lower face and rim. Use horizontal
+// runs so a straight combo stripe alone cannot qualify as equipment.
+function findBeequip(at, data, tierHint) {
+  let red = 0, centerRed = 0, upperRed = 0, trim = 0, outline = 0, tan = 0, blue = 0;
+  let brown = 0, green = 0, purple = 0, leftEye = 0, rightEye = 0;
+  let left = 10, right = -10, top = 18;
+  for (let j = -9; j <= 17; j++) {
+    let edges = 0, previousDark = false;
+    for (let i = -9; i <= 9; i++) {
+      const k = at(i / 32, j / 32);
+      const r = data[k], g = data[k + 1], b = data[k + 2];
+      const scarlet = r > 105 && r > g * 1.65 && r > b * 1.55 && b > 23 && g < 130;
+      if (j < 0) {
+        if (scarlet && j <= -3) upperRed++;
+        if (j <= -2 && Math.max(r, g, b) < 100) {
+          if (i <= -2 && i >= -8) leftEye++;
+          if (i >= 2 && i <= 8) rightEye++;
+        }
+        if (r > 85 && r < 215 && g > r * 0.50 && g < r * 0.79 && b < g * 0.65) brown++;
+        if (g > r * 1.13 && g > b * 1.2) green++;
+        if (b > g * 1.15 && b > r * 1.09) purple++;
+        continue;
+      }
+      const dark = Math.max(r, g, b) < 110 && Math.max(r, g, b) - Math.min(r, g, b) < 51;
+      if (i > -9 && dark !== previousDark) edges++;
+      previousDark = dark;
+      if (j >= 9 && j <= 16) {
+        if (b > r * 1.25 && b > g * 1.08 && b > 90) blue++;
+        if (r > 100 && r > g && g > b && g > r * 0.63 && b > r * 0.34) tan++;
+        if (dark || (Math.abs(r - g) < 26 && Math.abs(b - g) < 35 && g < 210)) trim++;
+      }
+      if (scarlet && j <= 14) {
+        red++;
+        if (Math.abs(i) <= 5 && j <= 10) centerRed++;
+        top = Math.min(top, j);
+        left = Math.min(left, i);
+        right = Math.max(right, i);
+      }
+    }
+    if (j >= 8 && edges >= 2) outline++;
+  }
+  const brownFace = brown >= 55 && leftEye >= 5 && rightEye >= 5;
+  const scarf = brownFace && red >= 20 && centerRed >= 10 && upperRed < 10;
+  const coloured = scarf || red >= 8 && upperRed < 8 && top <= 9 &&
+    centerRed >= 3 && outline >= 2 && trim >= 6 && right - left <= 17;
+  const wooden = tan >= 32 && outline >= 3 && trim >= 12 &&
+    (blue >= 2 || tan >= 45) && purple < 35 && red < 8;
+  if (!coloured && !wooden) return null;
+  // A scarf can dominate a brown cell. Recover the background from above
+  // the item, where the eyes and the original cell colour remain visible.
+  let tier = tierHint;
+  if (brown >= 45) tier = "Common";
+  else if (green >= 45) tier = "Event";
+  else if (purple >= 35 && tierHint !== "Rare" && tierHint !== "Epic") tier = "Mythic";
+  return {
+    tier,
+    brownFace,
+    top: coloured ? Math.max(-1, top - 2) / 32 : 0.16,
+    left: coloured ? (left - 3) / 32 : -0.24,
+    right: coloured ? (right + 3) / 32 : 0.24,
+  };
+}
+
+function detailedMatch(at, data, tierHint, item) {
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const votes = {}, upperVotes = {};
   const rgb = detailPoints.map(([u, v]) => {
@@ -222,7 +285,7 @@ function detailedMatch(at, data, tierHint) {
       votes[tier] = (votes[tier] || 0) + 1;
     }
   }
-  const tier =
+  const tier = item?.tier ??
     Object.keys(votes).find((key) => votes[key] > detailPoints.length * 0.4) ??
     Object.keys(upperVotes).find((key) => upperVotes[key] > detailPoints.length * 0.21);
 
@@ -250,10 +313,11 @@ function detailedMatch(at, data, tierHint) {
   }
   // Downweight likely red accessories when the upper face is a different
   // colour. Keep red facial features if they extend into the upper face.
-  const obstructed = upperOther > 1800 && upperRed < upperOther * 0.22 && lowerRed > 1800;
-  const weights = detailPoints.map(([, v], k) =>
-    obstructed && v >= 0 && redMask[k] > 105 ? 0.15 : 1,
-  );
+  const obstructed = !!item || upperOther > 1800 && upperRed < upperOther * 0.22 && lowerRed > 1800;
+  const weights = detailPoints.map(([u, v], k) => {
+    if (item && v >= item.top && u >= item.left && u <= item.right) return 0.04;
+    return obstructed && v >= 0 && redMask[k] > 105 ? 0.15 : 1;
+  });
   const norms = new Map();
   for (const m of [primary, whiteMask, bearMask])
     norms.set(m, m.reduce((a, b, k) => a + b * b * weights[k], 0));
@@ -357,8 +421,18 @@ function identify(frame, p, x, y, locked) {
   const original = scores;
   const [first, runner] = original;
   const oldMargin = first[1] - runner[1];
-  const needsDetail = first[2] < 0.82 || oldMargin < 0.16;
-  const detailed = needsDetail ? detailedMatch(at, data, tier) : { scores: original, tier };
+  const item = findBeequip(at, data, tier);
+  const needsDetail = !!item || first[2] < 0.82 || oldMargin < 0.16;
+  const detailed = needsDetail ? detailedMatch(at, data, tier, item) : { scores: original, tier };
+  // Basic is the only bee on a brown background. Check both eyes before using that
+  // evidence to distinguish a covered mouth from Fire or a similar face.
+  if (item?.brownFace && item.tier === "Common") {
+    const basic = detailed.scores.find(([name]) => name === "Basic");
+    if (basic && basic[2] >= 0.43) {
+      basic[1] += 0.18;
+      detailed.scores.sort((a, b) => b[1] - a[1]);
+    }
+  }
   const [candidate, next] = detailed.scores;
   const newMargin = candidate[1] - next[1];
   const agreesWithTier = tiers[detailed.tier]?.includes(candidate[0]);
@@ -371,6 +445,18 @@ function identify(frame, p, x, y, locked) {
     if (candidate[2] >= first[2] && newMargin >= oldMargin && agreesWithTier)
       scores = detailed.scores;
   } else if (
+    item?.brownFace && candidate[0] === "Basic" && candidate[2] >= 0.43 &&
+    newMargin >= 0.04 && (first[2] < 0.76 || oldMargin < 0.12)
+  ) {
+    scores = detailed.scores;
+    changed = true;
+  } else if (
+    item && agreesWithTier && candidate[2] >= 0.57 && newMargin >= 0.06 &&
+    (first[2] < 0.74 || oldMargin < 0.10 || !tiers[detailed.tier].includes(first[0]))
+  ) {
+    scores = detailed.scores;
+    changed = true;
+  } else if (
     agreesWithTier && first[2] < 0.80 && oldMargin < 0.16 &&
     ((supported && newMargin >= 0.05 && candidate[2] >= 0.51 && candidate[2] > first[2] - 0.015) ||
       (newMargin >= 0.095 && candidate[2] >= 0.48 && candidate[2] >= first[2] + 0.07) ||
@@ -378,6 +464,19 @@ function identify(frame, p, x, y, locked) {
   ) {
     scores = detailed.scores;
     changed = true;
+  }
+  // If the scarf hides nearly all of the lower face, the remaining eyes
+  // can match several templates. Offer Basic for review without accepting
+  // it automatically when the two face comparisons disagree.
+  const coveredMouth = item?.brownFace && item.top <= 0.03 &&
+    scores[0][0] !== "Basic" && first[2] < 0.76 && oldMargin < 0.12 &&
+    candidate[2] < 0.60;
+  if (coveredMouth) {
+    const basic = detailed.scores.find(([name]) => name === "Basic");
+    if (basic && basic[2] >= 0.30) {
+      scores = [basic, ...detailed.scores.filter((entry) => entry !== basic)];
+      changed = true;
+    }
   }
   // Yellow trim must be separate from the normal gold frame and the face.
   const vertices = [
@@ -424,7 +523,8 @@ function identify(frame, p, x, y, locked) {
   // On small hives a narrow inner rim may disappear during resampling.
   // Check the outer glow only when a yellow cell or combo cannot explain it.
   let glow = 0;
-  if (!locked && tier && tier !== "Epic" && hits < 3) {
+  const rimTier = item?.tier ?? tier;
+  if (!locked && rimTier && rimTier !== "Epic" && hits < 3) {
     for (let side = 0; side < 6; side++) {
       const [x0, y0] = vertices[side], [x1, y1] = vertices[(side + 1) % 6];
       for (let j = 0; j < 10; j++) {
@@ -437,7 +537,7 @@ function identify(frame, p, x, y, locked) {
   }
   // With an obstructed rim, require stronger glow for a shorter yellow band
   // and corroborate the background with the recognised face.
-  const rimMatch = tiers[tier]?.includes(name) &&
+  const rimMatch = tiers[item?.tier ?? tier]?.includes(name) &&
     ((glow >= 15 && partial >= 1) || (glow >= 20 && strongestSide >= 2));
   const gifted = hits >= 3 || (glow >= 17 && partial >= 1) || Boolean(rimMatch);
   const uncertain =
@@ -452,11 +552,12 @@ function identify(frame, p, x, y, locked) {
   return {
     name,
     score,
-    margin: rank - second,
+    margin: Math.max(0, rank - second),
     gifted,
     hits,
     locked,
     uncertain,
+    beequip: !!item,
     mutation: "",
     x,
     y,

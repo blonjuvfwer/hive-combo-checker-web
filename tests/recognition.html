@@ -29,6 +29,14 @@
       const blue = ["Bubble", "Bucko", "Bumble", "Cool", "Diamond", "Frosty", "Ninja"];
       const red = ["Crimson", "Demon", "Rage", "Rascal", "Riley", "Shy", "Rad"];
       const priority = ["Carpenter", "Fuzzy", "Tabby", "Bear", "Looker", "Stubborn", "Frosty"];
+      // Synthetic occlusions exercise the recognition path without storing
+      // any user screenshots. These shapes approximate the size and position
+      // of equipment, including an object that covers most of the mouth.
+      const equipment = {
+        Basic: "scarf", Bear: "hat", Hasty: "wood", Frosty: "mitten",
+        Ninja: "mitten", Photon: "candy", Vector: "candy", Diamond: "hat",
+      };
+      const equipped = [];
       const rows = [];
       for (const [name, data] of Object.entries(faces)) {
         const im = new Image();
@@ -67,6 +75,54 @@
             ctx.fillStyle = "rgba(92,60,0,.25)";
             ctx.fillRect(0, 0, center * 2, center * 2);
           }
+          if (equipment[name] && [1, 2, 3].includes(t)) {
+            const clean = ctx.getImageData(0, 0, center * 2, center * 2);
+            ctx.save();
+            ctx.translate(center, center);
+            ctx.scale(pitch, pitch);
+            ctx.lineWidth = 0.028;
+            ctx.strokeStyle = "#423536";
+            function block(x, y, w, h, color) {
+              ctx.fillStyle = color;
+              ctx.beginPath();
+              ctx.roundRect(x, y, w, h, 0.04);
+              ctx.fill();
+              ctx.stroke();
+            }
+            switch (equipment[name]) {
+              case "scarf":
+                block(0.02, 0.20, 0.16, 0.26, "#bd4937");
+                block(-0.24, 0.04, 0.46, 0.17, "#bf4939");
+                block(0.01, 0.39, 0.21, 0.08, "#adabab");
+                break;
+              case "hat":
+                block(-0.19, 0.10, 0.35, 0.36, "#ae3d31");
+                block(-0.22, 0.36, 0.40, 0.12, "#54863d");
+                break;
+              case "wood":
+                block(-0.05, 0.10, 0.1, 0.23, "#b3915e");
+                block(-0.20, 0.25, 0.40, 0.24, "#bd9960");
+                ctx.fillStyle = "#487ac4";
+                ctx.fillRect(-0.12, 0.31, 0.07, 0.10);
+                break;
+              case "mitten":
+                block(-0.21, 0.06, 0.37, 0.33, "#bd4438");
+                block(-0.14, 0.33, 0.35, 0.12, "#aca9a9");
+                break;
+              case "candy":
+                for (const x of [-0.20, 0.09]) {
+                  block(x, 0.02, 0.11, 0.40, "#c43b32");
+                  ctx.fillStyle = "white";
+                  ctx.fillRect(x + 0.02, 0.09, 0.07, 0.04);
+                }
+                break;
+            }
+            ctx.restore();
+            const sample = identify(ctx.getImageData(0, 0, center * 2, center * 2),
+              pitch, center, center, false);
+            equipped.push({ name, t, actual: sample.name, detected: !!sample.beequip });
+            ctx.putImageData(clean, 0, 0);
+          }
           const jpg = new Image();
           jpg.src = ctx.canvas.toDataURL("image/jpeg", 0.76);
           await jpg.decode();
@@ -80,9 +136,10 @@
       const priorityMisses = misses.filter((r) => priority.includes(r.expected));
       const confidentMisses = misses.filter((r) => !r.uncertain);
       // Allow small differences in browser font rasterization and JPEG coding.
-      const pass = rows.length === 276 && misses.length <= 11 &&
+      const itemMisses = equipped.filter((r) => !r.detected || r.actual !== r.name);
+      const pass = equipped.length === 24 && itemMisses.length === 0 && rows.length === 276 && misses.length <= 11 &&
         priorityMisses.length <= 1 && confidentMisses.length <= 4;
-      return { pass, total: rows.length, correct: rows.length - misses.length,
+      return { equipmentCases: equipped.length, itemMisses, pass, total: rows.length, correct: rows.length - misses.length,
         priorityMisses, confidentMisses, misses };
     }
 
