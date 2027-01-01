@@ -581,3 +581,13 @@ body.drag {
 .level-preview-row {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .level-preview-row canvas {max-width:100%;object-fit:contain;display:block;border-radius:8px;border:1px solid var(--line)}
 #reviewLevelInput {display:block;width:100%;margin-top:5px}
+.combo-rating {display:inline-block;padding:4px 10px;margin:4px 0;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.rating-great {background:#ccebd7;color:#165d37}.rating-good {background:#e4f3d4;color:#3c6221}
+.rating-keep-for-now {background:#e2edf9;color:#28557c}.rating-alright {background:#eee9dc;color:#645629}
+.rating-bad {background:#ffe7cd;color:#8b4512}.rating-change-immediately {background:#ffdadc;color:#a01b2c}
+.combo-rating-row {border-top:1px solid var(--line);padding:10px 0}
+.combo-rating-row summary {cursor:pointer;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.combo-rating-row summary::before {content:'+';color:var(--dim)}.combo-rating-row[open] summary::before {content:'−'}
+.combo-rating-row summary b {flex:1}
+.effect-text {padding:10px 12px;border-left:3px solid #d9a338;background:#fff8e4;border-radius:5px}
+.plan-list .combo-rating {display:table}

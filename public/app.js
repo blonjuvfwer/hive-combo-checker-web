@@ -669,11 +669,11 @@ function renderAdvisor(){
     </div>
     <section class="card context-card"><h2>Recommended progression</h2><p>Optional: review individual suggestions and create an ordered list of the changes you choose.</p><label>Do you have a suitable Supreme Star Amulet?<select id="ssaContext"><option value="unknown">Not sure / prefer not to say</option><option value="no">No</option><option value="yes">Yes (appropriate passive for my hive)</option></select></label>
     <button id="startProgression" class="primary">${advisorStarted?"Restart recommendations":"View recommendations"}</button>
-    <p class="source-notes">Community guidance checked 1 Jan 2027. Combo meta is new and may change. <a href="${HiveAdvisor.sources.meta}" target="_blank" rel="noopener">Hive builds</a> · <a href="${HiveAdvisor.sources.progression}" target="_blank" rel="noopener">Progression</a> · <a href="${HiveAdvisor.sources.combos}" target="_blank" rel="noopener">Recent combo guide</a></p></section>`);
+    <p class="source-notes"><a href="credits.html" target="_blank" rel="noopener">Community guidance checked 1 Jan 2027. Combo meta is new and may change.</a></p></section>`);
   $("ssaContext").value=advisorContext.ssa;
   $("ssaContext").onchange=e=>{advisorContext.ssa=e.target.value;resetAdvisor();renderAdvisor();};
   $("startProgression").onclick=()=>{
-    recommendations=HiveAdvisor.recommendations(state.board,result,idMap,advisorContext);
+    recommendations=HiveAdvisor.recommendations(state.board,result,idMap,advisorContext,bonuses);
     decisions=[];advisorStarted=true;renderAdvisor();
     $("progressionView").scrollIntoView({behavior:"smooth",block:"start"});
   };
@@ -688,22 +688,32 @@ function advisorHive(highlight) {
     return `<div class="cell advisor-cell ${color} ${is?"highlight":""}" title="${address(b.p)} ${b.name} level ${b.level??"unknown"}" style="left:${50+(Math.floor(b.p/10)-2)*100/5.32}%;top:${100*(max+.56-b.p%10-(Math.floor(b.p/10)%2)*.5)/h}%"><span><small>${address(b.p)} · L${b.level??"?"}</small><i>${b.name}</i></span></div>`;
   }).join("")}</div>`;
 }
+function ratingBadge(rating){
+  return rating?'<span class="combo-rating rating-'+rating.toLowerCase().replaceAll(' ','-')+'">'+rating+'</span>':'';
+}
+function comboAssessment(){
+  const ratings=HiveAdvisor.comboRatings(state.board,result,idMap,advisorContext,bonuses);
+  return `<section class="card progression-card combo-assessment"><h2>Active combo ratings</h2><p>Rated for this hive, not globally. Rearrange unwanted combos before rerolling any bees; recheck your hive after a change.</p>${ratings.length?ratings.map(r=>`<details class="combo-rating-row"><summary><b>${r.name}</b>${ratingBadge(r.rating)}</summary><p class="effect-text">${r.effect||"Effect not recorded"}</p><p>${r.reason}</p><small>Slots: ${r.slots.map(address).join(", ")}</small>${r.slots.length?advisorHive(r.slots):""}</details>`).join(""):"<p>No active combos detected.</p>"}</section>`;
+}
+function recDetail(r){
+  return `${ratingBadge(r.rating)}${r.effect?`<p class="effect-text"><b>Combo effect:</b> ${r.effect}</p>`:""}<p>${r.reason}</p>${r.slots.length?`<p><b>Original slots:</b> ${r.slots.map(p=>address(p)+" ("+state.board[p]?.name+")").join(", ")}</p>`:""}`;
+}
 function renderProgression(){
   if(!advisorStarted){html("progressionView","");return;}
   const i=decisions.length,r=recommendations[i];
   if(!r){
     const accepted=recommendations.filter((_,j)=>decisions[j]);
     html("progressionView",`<section class="card progression-card"><h2>Your progression plan</h2><p>${accepted.length} accepted · ${recommendations.length-accepted.length} skipped. Work through the accepted steps in order; these are suggestions, not automatic changes.</p>
-      ${accepted.length?`<ol class="plan-list">${accepted.map(s=>`<li><b>${s.title}</b><p>${s.reason}</p>${s.slots.length?`<small>Slots: ${s.slots.map(address).join(", ")}</small>`:""}</li>`).join("")}</ol>`:"<p>No recommendations accepted.</p>"}
-      <div class="row"><button id="undoDecision" ${i?"":"disabled"}>Back one step</button><button id="restartPlan">Review again</button></div></section>`);
+      ${accepted.length?`<ol class="plan-list">${accepted.map(s=>`<li><b>${s.title}</b>${recDetail(s)}</li>`).join("")}</ol>`:"<p>No recommendations accepted.</p>"}
+      <div class="row"><button id="undoDecision" ${i?"":"disabled"}>Back one step</button><button id="restartPlan">Review again</button></div></section>${comboAssessment()}`);
     $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
     $("restartPlan").onclick=()=>{decisions=[];renderProgression();};
     return;
   }
   html("progressionView",`<section class="card progression-card"><div class="bar"><h2>Review recommendation</h2><small>${i+1} of ${recommendations.length}</small></div><progress value="${i}" max="${recommendations.length}"></progress>
-    <div class="rec-layout"><div><span class="rec-kind">${r.kind}</span><h2>${r.title}</h2><p>${r.reason}</p>${r.slots.length?`<p><b>Original slots:</b> ${r.slots.map(p=>address(p)+" ("+state.board[p]?.name+")").join(", ")}</p>`:""}<p><a href="${HiveAdvisor.sources[r.source]}" target="_blank" rel="noopener">Read guidance</a></p></div>
+    <div class="rec-layout"><div><span class="rec-kind">${r.kind}</span><h2>${r.title}</h2>${recDetail(r)}</div>
     ${r.slots.length?`<div>${advisorHive(r.slots)}<div class="legend">Highlighted cells are affected or protected.</div></div>`:""}</div>
-    <div class="bar"><button id="undoDecision" ${i?"":"disabled"}>Back</button><div class="row"><button id="skipRec">Skip</button><button id="acceptRec" class="primary">Accept</button></div></div></section>`);
+    <div class="bar"><button id="undoDecision" ${i?"":"disabled"}>Back</button><div class="row"><button id="skipRec">Skip</button><button id="acceptRec" class="primary">Accept</button></div></div></section>${comboAssessment()}`);
   $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
   $("skipRec").onclick=()=>{decisions.push(false);renderProgression();};
   $("acceptRec").onclick=()=>{decisions.push(true);renderProgression();};

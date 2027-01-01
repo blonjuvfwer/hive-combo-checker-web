@@ -58,6 +58,9 @@ try:
     assert page.locator('#profile').is_visible()
     print('profile:',page.locator('#profile').inner_text())
     page.locator('#startProgression').click()
+    assert page.locator('.combo-assessment').is_visible()
+    assert page.locator('#progressionView a').count()==0
+    assert page.locator('.source-notes a').get_attribute('href')=='credits.html'
     if page.locator('#skipRec').count():page.locator('#skipRec').click()
     while page.locator('#acceptRec').count():page.locator('#acceptRec').click()
     assert 'Your progression plan' in page.locator('#progressionView').inner_text()
@@ -67,7 +70,7 @@ try:
     page.locator('#library').click()
     assert '204' in page.locator('#total').inner_text()
     assert 'Discovery reward' in page.locator('#details').inner_text()
-    assert page.locator('#version').inner_text()=='v1.2.1'
+    assert page.locator('#version').inner_text()=='v1.3.0'
     assert not errors, errors
     browser.close()
     print('Browser smoke test passed')
