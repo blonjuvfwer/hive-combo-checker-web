@@ -117,6 +117,54 @@ const HiveAdvisor = (() => {
       return {id:'rate-'+g.id+'-'+i,name:combo?.name||g.id,effect,slots:g.cells||[],...rateCombo(a,combo,effect,context)};
     }).sort((x,y)=>x.score-y.score);
   }
+  function comboOpportunities(board,result,comboMap,context={},bonusMap={},solveBoard) {
+    if(typeof solveBoard!=='function')return [];
+    const a=analyze(board), active=result.groups||[];
+    const planned=new Set((result.history||[]).flatMap(g=>[...(g.cells||[]),...(g.swaps||[]).flat()]));
+    const activeIds=new Set(active.map(g=>g.id));
+    const ratings=new Map(active.map(g=>[g.id,rateCombo(a,comboMap[g.id],bonusMap[g.id],context)]));
+    const options=[];
+    const inspect=(released)=>{
+      const found=solveBoard(released?[released.id]:[]);
+      for(const plan of found.ready||[]){
+        if(activeIds.has(plan.id)||!comboMap[plan.id])continue;
+        const rating=rateCombo(a,comboMap[plan.id],bonusMap[plan.id],context);
+        const oldRating=released?ratings.get(released.id):null;
+        if(rating.score<4||oldRating&&rating.score<=oldRating.score)continue;
+        const swaps=(plan.swaps||[]).map(pair=>pair.slice());
+        const affected=[...new Set([...(plan.cells||[]),...swaps.flat()])];
+        if(affected.some(p=>planned.has(p)||active.some(g=>g!==released&&g.cells.includes(p))))continue;
+        // Track the original bee at each destination through the actual swap sequence.
+        const origins=board.map((_,p)=>p);
+        for(const [x,y] of swaps) [origins[x],origins[y]]=[origins[y],origins[x]];
+        const ingredients=(plan.cells||[]).map(p=>({p:origins[p],dest:p,name:board[origins[p]]?.name}));
+        if(ingredients.some(b=>!b.name))continue;
+        const reused=released?ingredients.filter(b=>released.cells.includes(b.p)):[];
+        // Releasing a combo just to use its empty positions is not a bee upgrade.
+        if(released&&!reused.length)continue;
+        if(released&&!released.cells.some(p=>board[origins[p]]?.name!==board[p]?.name)){
+          // If the new layout shares an ingredient that stays in place, the solver's
+          // swaps may leave the old pattern intact. Explicitly break a spare old cell.
+          const target=new Set(plan.cells||[]);
+          const spare=released.cells.find(p=>!target.has(p)&&!planned.has(p));
+          const dest=spare===undefined?undefined:board.findIndex((b,p)=>b&&!b.uncertain&&!b.locked&&!target.has(p)&&!planned.has(p)&&!active.some(g=>g.cells.includes(p))&&board[origins[p]]?.name!==board[origins[spare]]?.name);
+          if(spare===undefined||dest===undefined||dest<0)continue;
+          swaps.push([spare,dest]); affected.push(spare,dest);
+          [origins[spare],origins[dest]]=[origins[dest],origins[spare]];
+        }
+        options.push({id:plan.id,name:comboMap[plan.id].name,effect:bonusMap[plan.id],...rating,affected:[...new Set(affected)],ingredients,swaps,release:released?{id:released.id,name:comboMap[released.id]?.name||released.id,rating:oldRating.rating,effect:bonusMap[released.id],reused}:null});
+      }
+    };
+    inspect(null);
+    for(const g of active)if(ratings.get(g.id).score<=3)inspect(g);
+    const best=new Map();
+    for(const o of options.sort((x,y)=>y.score-x.score||Number(!!x.release)-Number(!!y.release)||x.swaps.length-y.swaps.length))if(!best.has(o.id))best.set(o.id,o);
+    const all=[...best.values()];
+    return [...all.filter(o=>!o.release).slice(0,4),...all.filter(o=>o.release).slice(0,4)];
+  }
+  function urgency(priority){
+    return priority<=2?{key:'priority',label:'Priority'}:priority<=4?{key:'asap',label:'Do ASAP / when available'}:priority<=6?{key:'soon',label:'Do soon'}:{key:'side',label:'Do on the side'};
+  }
   function targetsFor(a,context) {
     const early=a.n<30||a.median!==null&&a.median<9, specialist=context.ssa==='yes'&&a.type!=='Mixed';
     if(!specialist)return {
@@ -137,7 +185,7 @@ const HiveAdvisor = (() => {
     if(a.type==='Red')return {Precise:[scale(10),scale(13),'Super-Crit and precise marks'],Spicy:[scale(10),scale(13),'flames and Inferno'],Vector:[scale(8),scale(12),'Triangulate and marks'],Carpenter:[1,3,'mark uptime'],Music:[1,3,'Melody and Focus'],Riley:[1,2,'red boost'],Baby:[1,3,'Baby Love'],Tadpole:[0,2,'gifted Baby Love support']};
     return {Vector:[scale(17),scale(20),'Triangulate and mark synergy'],Precise:[scale(6),scale(9),'precise marks and Super-Crit'],Baby:[scale(3),scale(5),'Baby Love uptime'],Carpenter:[1,3,'marks'],Music:[1,3,'Melody and Focus']};
   }
-  function recommendations(board,result,comboMap,context={},bonusMap={}) {
+  function recommendations(board,result,comboMap,context={},bonusMap={},options=[]) {
     const a=analyze(board), list=[], c=n=>a.counts[n]||0;
     const add=(id,title,reason,priority,slots=[],kind='Progression',source='progression',extra={})=>list.push({id,title,reason,priority,slots,kind,source,...extra});
     if(!a.n)return list;
@@ -146,20 +194,9 @@ const HiveAdvisor = (() => {
       (g.cells||[]).forEach(p=>protectedSlots.add(p));
       (g.swaps||[]).flat().forEach(p=>protectedSlots.add(p));
     }
-    const ratings=comboRatings(board,result,comboMap,context,bonusMap);
-    for(const r of ratings){
-      const action=r.score===0?'Rearrange now':r.score===1?'Replace combo layout':r.score>=4?'Keep':'Review';
-      add(r.id,action+': '+r.name,r.reason,r.score===0?1:r.score===1?3:5,r.slots,'Active combo','combos',r);
-    }
-    const activeProtected=new Set([...(result.groups||[]).flatMap(g=>g.cells||[]),...a.slots.filter(b=>b.locked).map(b=>b.p)]);
-    const candidate=(result.history||[]).length?null:(result.ready||[]).filter(g=>!(g.swaps||[]).flat().some(p=>activeProtected.has(p))&&!(g.cells||[]).some(p=>(result.groups||[]).some(h=>h.cells.includes(p))))
-      .map(g=>({...g,...rateCombo(a,comboMap[g.id],bonusMap[g.id],context)}))
-      .filter(g=>g.score>=4).sort((x,y)=>y.score-x.score)[0];
-    if(candidate){
-      const cells=[...new Set([...(candidate.cells||[]),...(candidate.swaps||[]).flat()])];
-      cells.forEach(p=>protectedSlots.add(p));
-      add('combo-'+candidate.id,'Arrange '+comboMap[candidate.id].name,candidate.reason+' The combo checker can arrange it using your existing bees, with no rerolls. Keep the highlighted ingredients.',3,cells,'Combo opportunity','combos',{rating:candidate.rating,effect:bonusMap[candidate.id]});
-    }
+    // Combo advice is separate from the accept/skip queue. Reserve all displayed
+    // opportunities' source and destination slots so bee rerolls cannot conflict.
+    for(const option of options) for(const p of option.affected) protectedSlots.add(p);
     if(!a.reliable)add('levels','Verify missing bee levels','Confirm unknown levels in the level review before relying on stage or feeding recommendations.',0,a.slots.filter(b=>(!Number.isInteger(b.level)||b.levelUncertain)).map(b=>b.p),'Check first');
     if(context.ssa!=='yes')add('ssa','Check Supreme Star Amulet progress',a.type==='Mixed'?'Keep multi-color quest coverage until SSA and most Spirit Bear quests are complete. Work toward 40 discovered gifted types for SSA. Blue is typically the cheaper first specialization.':'Do not invest heavily in a permanent color until you have an appropriate SSA passive and have completed most Spirit Bear quests.',1,[],'Milestone','meta');
     const goals=targetsFor(a,context), specialist=a.type!=='Mixed'&&context.ssa==='yes';
@@ -191,34 +228,34 @@ const HiveAdvisor = (() => {
     for(const [name,changes] of Object.entries(replacements)){
       const max=goals[name]?.[1]??(specialist?1:a.n<30?3:2);
       add('swap-'+name,'Reduce '+name+' Bees ('+c(name)+' → '+simulated[name]+')',
-        'You have '+c(name)+' '+name+' Bees; a practical target for this stage is '+(goals[name]?goals[name][0]+'–'+max:'at most '+max)+' total copies (including gifted ones). Replace only the listed surplus, unprotected bees: '+changes.map(x=>address(x.p)+' → '+x.to+' ('+x.why+')').join('; ')+'. Keep other copies for coverage, gifting and combos; check whether your beequips already supply the suggested ability. Recheck the hive after applying changes.',4,changes.map(x=>x.p),'Optional replacement','meta',{changes});
+        'Replace only these unprotected surplus bees. Keep the remaining copies for coverage, gifted bonuses and combos.',4,changes.map(x=>x.p),'Optional replacement','meta',{changes,bee:name,before:c(name),after:simulated[name],min:goals[name]?.[0]??null,max});
     }
     if(needs.length){
-      const remaining=needs.filter(x=>(simulated[x.n]||0)<x.min);
+      const remaining=needs; // Display deficits after the actual accepted swaps, not hypothetical ones.
       if(remaining.length)add('bee-needs','Fill missing core and support bees',
-        remaining.map(x=>x.n+': '+(simulated[x.n]||0)+' now / aim for '+x.min+'–'+x.max+' ('+x.why+')').join('; ')+'. Use new slots or safe surplus duplicates after earlier steps. '+(mythicNeeds.length?'Do not chase specific mythics with expensive jelly before you can afford them. ':'')+'These are flexible targets, not mandatory counts; beequips and gifted bonuses can supply some of the same abilities.',5,[],'Bottleneck','meta');
+        'Use new slots or safe surplus duplicates for the remaining gaps. Targets are flexible, especially if gifted bonuses or beequips supply the same ability.'+(mythicNeeds.length?' Only chase mythics when affordable.':''),5,[],'Bottleneck','meta',{needs:remaining});
     }
-    const remainingSurplus=knownNames.filter(n=>!events.has(n)&&!mythics.has(n)&&n!=='Basic'&&(simulated[n]||0)>(goals[n]?.[1]??(specialist?1:a.n<30?3:2)));
+    const remainingSurplus=knownNames.filter(n=>!events.has(n)&&!mythics.has(n)&&n!=='Basic'&&(c(n)||0)>(goals[n]?.[1]??(specialist?1:a.n<30?3:2)));
     if(safeReplacements&&remainingSurplus.length){
-      const surplus=remainingSurplus.map(n=>n+' ×'+simulated[n]).join(', ');
-      add('surplus','Review remaining duplicate bees','Still above flexible targets: '+surplus+'. Do not reroll just to hit a count: no additional safe, needed ordinary replacements were identified. If you release a low-rated combo, rerun the advisor before changing its ingredients.',7,[],'Tune later','meta');
+      const surplus=remainingSurplus.map(n=>({n,count:simulated[n],max:goals[n]?.[1]??(specialist?1:a.n<30?3:2)}));
+      add('surplus','Review remaining duplicate bees','Keep these for now. No further safe, needed ordinary replacements were identified. Recheck after any combo changes.',7,[],'Tune later','meta',{surplus});
     }
     if(!c('Tabby'))add('tabby','Get Tabby Bee and build Tabby Love','Save 500 tickets for Tabby if you have not already unlocked it. Use a new slot or a safe ordinary duplicate and collect Tabby Love early for long-term gains.',3,[],'Milestone','meta');
-    if(a.n<50)add('slots','Buy your next hive slot ('+(a.n+1)+')','Use it for '+(needs.length?needs.slice(0,3).map(x=>x.n).join(', ')+' in priority order, if still below the suggested target':'a missing gifted type or essential long-term support')+'. Balance the purchase against your next major gear upgrade.',6,[],'Progression');
+    if(a.n<50)add('slots','Buy your next hive slot ('+(a.n+1)+')','Balance the purchase against your next major gear upgrade. Choose one bee that is still needed.',6,[],'Progression','progression',{nextSlot:a.n+1,needs});
     if(a.reliable&&a.median>=5){
       const lasting=a.slots.filter(b=>!Object.values(replacements).flat().some(x=>x.p===b.p)&&(events.has(b.name)||mythics.has(b.name)||protectedSlots.has(b.p)||goals[b.name]?.[0]>0));
       const low=lasting.filter(b=>Number.isInteger(b.level)&&b.level<=a.median-2);
-      if(low.length)add('lagging','Bring lasting bees to level '+Math.floor(a.median),low.map(b=>address(b.p)+' '+b.name+' (L'+b.level+')').join(', ')+'. Feed these before buying levels for temporary filler; save honey for bee composition and gear first.',6,low.map(b=>b.p),'Bottleneck');
+      if(low.length)add('lagging','Bring lasting bees to level '+Math.floor(a.median),'Feed these permanent bees before temporary filler. Save honey for composition and gear first.',6,low.map(b=>b.p),'Bottleneck','progression',{levelGoal:Math.floor(a.median)});
       else if(!needs.length&&a.median<20&&lasting.length){
         const goal=Math.floor(a.median)+1;
-        add('level-next','Next level target: '+goal,'Once core composition and your current gear milestone are complete, bring permanent bees to level '+goal+'. Start with the lowest-level lasting bees; prioritize Vicious if you are missing hits against a higher-level enemy.',8,lasting.filter(b=>Number.isInteger(b.level)&&b.level<goal).map(b=>b.p),'Progression');
+        add('level-next','Next level target: '+goal,'Once core composition and your current gear milestone are complete, bring permanent bees to level '+goal+'. Start with the lowest-level lasting bees; prioritize Vicious if you are missing hits against a higher-level enemy.',8,lasting.filter(b=>Number.isInteger(b.level)&&b.level<goal).map(b=>b.p),'Progression','progression',{levelGoal:goal});
       }
     }
     if(a.type==='Blue'&&specialist)add('blue-conversion','Tune Diamond Bees to balloon conversion','You have '+c('Diamond')+' Diamond Bees. Keep them if they help clear balloons; if conversion is quick but field filling is slow, prioritize Buoyant/Tadpole deficits instead. Never remove a needed Diamond combo ingredient.',8,[],'Tune later','meta');
     if((a.type==='Red'||a.type==='White')&&!specialist)add('specialist','Confirm specialist setup','Before committing to '+a.type.toLowerCase()+', verify your SSA passive, endgame collector, boosting resources and quest completion. Until then, retain flexible support and gifted diversity.',2,[],'Check first','meta');
     return list.sort((x,y)=>x.priority-y.priority);
   }
-  return {analyze,recommendations,comboRatings,rateCombo,targetsFor,sources,colorOf,address};
+  return {analyze,recommendations,comboRatings,comboOpportunities,urgency,rateCombo,targetsFor,sources,colorOf,address};
 })();
 if(typeof module!=='undefined')module.exports=HiveAdvisor;
 

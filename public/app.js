@@ -19,6 +19,7 @@ let state = { board: Array(50).fill(null), release: [], plan: [] },
   workspaceMode = "review",
   advisorContext = {ssa:"unknown"},
   recommendations = [],
+  advisorOptions = [],
   decisions = [],
   advisorStarted = false,
   levelReviewQueue = [], levelReviewPosition = null;
@@ -176,7 +177,7 @@ function catalog() {
   );
 }
 function resetAdvisor() {
-  recommendations = []; decisions = []; advisorStarted = false;
+  recommendations = []; advisorOptions = []; decisions = []; advisorStarted = false;
 }
 function recompute() {
   resetAdvisor();
@@ -667,13 +668,15 @@ function renderAdvisor(){
     <div class="color-key">${Object.entries(a.colors).map(([k,v])=>`<span><i class="${k.toLowerCase()}"></i>${k}: ${v}</span>`).join("")}</div>
     <p>Core bees: ${a.bcore} Buoyant/Tadpole · ${a.rcore} Precise/Spicy · ${a.wcore} Vector. ${a.reliable?"Level coverage is sufficient for an approximate stage.":"Not enough recorded levels for a reliable stage."}</p>
     </div>
-    <section class="card context-card"><h2>Recommended progression</h2><p>Optional: review individual suggestions and create an ordered list of the changes you choose.</p><label>Do you have a suitable Supreme Star Amulet?<select id="ssaContext"><option value="unknown">Not sure / prefer not to say</option><option value="no">No</option><option value="yes">Yes (appropriate passive for my hive)</option></select></label>
+    <section class="card context-card"><h2>Recommended progression</h2><p>Optional: review individual suggestions and build a priority-based plan from the changes you choose.</p><label>Do you have a suitable Supreme Star Amulet?<select id="ssaContext"><option value="unknown">Not sure / prefer not to say</option><option value="no">No</option><option value="yes">Yes (appropriate passive for my hive)</option></select></label>
     <button id="startProgression" class="primary">${advisorStarted?"Restart recommendations":"View recommendations"}</button>
     <p class="source-notes"><a href="credits.html" target="_blank" rel="noopener">Community guidance checked 1 Jan 2027. Combo meta is new and may change.</a></p></section>`);
   $("ssaContext").value=advisorContext.ssa;
   $("ssaContext").onchange=e=>{advisorContext.ssa=e.target.value;resetAdvisor();renderAdvisor();};
   $("startProgression").onclick=()=>{
-    recommendations=HiveAdvisor.recommendations(state.board,result,idMap,advisorContext,bonuses);
+    const board=state.board.map(b=>!b||b.uncertain?null:{name:b.name,mutation:b.mutation,gifted:b.gifted&&!b.giftedUncertain,locked:b.locked});
+    advisorOptions=HiveAdvisor.comboOpportunities(state.board,result,idMap,advisorContext,bonuses,release=>solve({board,release,plan:[]}));
+    recommendations=HiveAdvisor.recommendations(state.board,result,idMap,advisorContext,bonuses,advisorOptions);
     decisions=[];advisorStarted=true;renderAdvisor();
     $("progressionView").scrollIntoView({behavior:"smooth",block:"start"});
   };
@@ -691,28 +694,95 @@ function advisorHive(highlight) {
 function ratingBadge(rating){
   return rating?'<span class="combo-rating rating-'+rating.toLowerCase().replaceAll(' ','-')+'">'+rating+'</span>':'';
 }
+function beeIcon(name){
+  return faces[name]?'<img class="bee-icon" alt="" src="data:image/webp;base64,'+faces[name]+'">':'';
+}
+function beeLabel(name,sub=''){
+  return `<span class="bee-label">${beeIcon(name)}<span><b>${name}</b>${sub?`<small>${sub}</small>`:""}</span></span>`;
+}
+function urgencyBadge(r){
+  const u=HiveAdvisor.urgency(r.priority);
+  return `<span class="urgency urgency-${u.key}">${u.label}</span>`;
+}
+function effectsList(effect){
+  return `<div class="effect-chips">${(effect||"Effect not recorded").split(" · ").map(v=>`<span>${v}</span>`).join("")}</div>`;
+}
+function comboOpportunity(o){
+  return `<article class="opportunity-card">
+    <div class="opportunity-top"><span class="rec-kind">${o.release?"Replace weaker combo":"Available now"}</span>${ratingBadge(o.rating)}</div>
+    ${o.release?`<div class="combo-transition"><div><small>Release</small><b>${o.release.name}</b>${ratingBadge(o.release.rating)}</div><span class="flow-arrow" aria-hidden="true">→</span><div><small>Arrange</small><b>${o.name}</b></div></div><div class="opportunity-reuse"><small>Bees freed for the new combo</small>${o.release.reused.map(b=>beeLabel(b.name,address(b.p))).join("")}</div>`:`<h3>${o.name}</h3>`}
+    ${effectsList(o.effect)}
+    <p class="compact-note">${o.reason}</p>
+    <details><summary>View ingredients &amp; ${o.swaps.length} ${o.swaps.length===1?"swap":"swaps"}</summary><div class="ingredient-list">${o.ingredients.map(b=>beeLabel(b.name,address(b.p)+" → "+address(b.dest))).join("")}</div><div class="swap-steps">${o.swaps.map(([a,b],i)=>`<span>${i+1}. ${address(a)} ↔ ${address(b)}</span>`).join("")}</div>${o.release?'<p class="compact-note">Release the old combo in the checker before planning this layout. No rerolls needed.</p>':""}${advisorHive(o.affected)}</details>
+  </article>`;
+}
 function comboAssessment(){
   const ratings=HiveAdvisor.comboRatings(state.board,result,idMap,advisorContext,bonuses);
-  return `<section class="card progression-card combo-assessment"><h2>Active combo ratings</h2><p>Rated for this hive, not globally. Rearrange unwanted combos before rerolling any bees; recheck your hive after a change.</p>${ratings.length?ratings.map(r=>`<details class="combo-rating-row"><summary><b>${r.name}</b>${ratingBadge(r.rating)}</summary><p class="effect-text">${r.effect||"Effect not recorded"}</p><p>${r.reason}</p><small>Slots: ${r.slots.map(address).join(", ")}</small>${r.slots.length?advisorHive(r.slots):""}</details>`).join(""):"<p>No active combos detected.</p>"}</section>`;
+  return `<section class="card progression-card combo-assessment"><h2>Active combo ratings</h2><p>Rated for your hive. Open a combo to see the effect and its bees.</p>
+    ${ratings.length?ratings.map(r=>`<details class="combo-rating-row"><summary><b>${r.name}</b>${ratingBadge(r.rating)}</summary>${effectsList(r.effect)}<p>${r.reason}</p><div class="ingredient-list">${r.slots.map(p=>beeLabel(state.board[p]?.name,address(p))).join("")}</div>${r.slots.length?advisorHive(r.slots):""}</details>`).join(""):"<p>No active combos detected.</p>"}
+    <div class="combo-opportunities"><h2>Better combo opportunities</h2><p>Layouts using bees you already own. Each option is tested separately; choose one at a time and recheck before arranging another.</p>
+    ${advisorOptions.length?`<div class="opportunity-grid">${advisorOptions.map(comboOpportunity).join("")}</div>`:"<p>No stronger, feasible layouts found with the current bees and reservations.</p>"}</div></section>`;
+}
+function plannedCounts(){
+  const counts={...HiveAdvisor.analyze(state.board).counts};
+  recommendations.forEach((r,i)=>{if(decisions[i])for(const x of r.changes||[]){
+    const from=state.board[x.p]?.name;
+    counts[from]=Math.max(0,(counts[from]||0)-1);counts[x.to]=(counts[x.to]||0)+1;
+  }});
+  return counts;
+}
+function countTargetRow(n,count,min,max,why){
+  const target=min==null?'≤ '+max:min===max?String(min):min+'–'+max;
+  return `<div class="target-row"><div>${beeLabel(n,why)}</div><div class="target-count"><small>Planned</small><b>${count}</b></div><div class="target-count"><small>Target</small><b>${target}</b></div>${min!=null?`<span class="target-gap ${count>=min?"met":""}">${count>=min?"Covered":"+"+(min-count)+" needed"}</span>`:""}</div>`;
 }
 function recDetail(r){
-  return `${ratingBadge(r.rating)}${r.effect?`<p class="effect-text"><b>Combo effect:</b> ${r.effect}</p>`:""}<p>${r.reason}</p>${r.slots.length?`<p><b>Original slots:</b> ${r.slots.map(p=>address(p)+" ("+state.board[p]?.name+")").join(", ")}</p>`:""}`;
+  const counts=plannedCounts();
+  if(r.changes){
+    return `<div class="count-transition"><div>${beeLabel(r.bee)}<small>Current</small><strong>${r.before}</strong></div><span class="flow-arrow" aria-hidden="true">→</span><div><small>After this change</small><strong>${r.after}</strong></div><div><small>Target</small><strong>${r.min==null?"≤ "+r.max:r.min+"–"+r.max}</strong></div></div>
+      <h3 class="rec-subheading">Replace these slots</h3><div class="replacement-list">${r.changes.map(x=>`<div class="replacement-row"><span class="slot-chip">${address(x.p)}</span>${beeLabel(r.bee)}<span class="flow-arrow" aria-hidden="true">→</span>${beeLabel(x.to,x.why)}</div>`).join("")}</div><p class="compact-note">${r.reason}</p>`;
+  }
+  if(r.nextSlot){
+    const missing=r.needs.filter(x=>(counts[x.n]||0)<x.min).slice(0,3);
+    return `<div class="slot-upgrade"><div><small>Hive slots</small><strong>${r.nextSlot-1} <span>→</span> ${r.nextSlot}</strong></div><div class="new-slot">+1</div></div><h3 class="rec-subheading">Best choices for the new slot</h3>
+      ${missing.length?`<div class="target-list">${missing.map(x=>countTargetRow(x.n,counts[x.n]||0,x.min,x.max,x.why)).join("")}</div>`:"<p>Choose a missing gifted type or useful permanent support bee.</p>"}<p class="compact-note">${r.reason}</p>`;
+  }
+  if(r.needs){
+    const missing=r.needs.filter(x=>(counts[x.n]||0)<x.min);
+    const covered=r.needs.filter(x=>(counts[x.n]||0)>=x.min);
+    return `${missing.length?`<div class="target-list">${missing.map(x=>countTargetRow(x.n,counts[x.n]||0,x.min,x.max,x.why)).join("")}</div>`:"<div class='notice'>All suggested deficits are covered by your accepted changes.</div>"}${covered.length&&missing.length?`<p class="compact-note">Covered by accepted changes: ${covered.map(x=>x.n).join(", ")}.</p>`:""}<p class="compact-note">${r.reason}</p>`;
+  }
+  if(r.surplus){
+    const remaining=r.surplus.filter(x=>(counts[x.n]||0)>x.max);
+    return `${remaining.length?`<div class="target-list">${remaining.map(x=>countTargetRow(x.n,counts[x.n]||0,null,x.max,"Keep for now")).join("")}</div><div class="notice"><b>No further rerolls recommended.</b><p>Recheck after changing combos or adding bees.</p></div>`:"<div class='notice'>Your accepted changes cover the identified surplus.</div>"}`;
+  }
+  if(r.levelGoal)return `<div class="level-goal"><small>Target level</small><strong>${r.levelGoal}</strong></div><div class="ingredient-list">${r.slots.map(p=>beeLabel(state.board[p]?.name,address(p)+" · L"+(state.board[p]?.level??"?"))).join("")}</div><p class="compact-note">${r.reason}</p>`;
+  return `<p>${r.reason}</p>${r.slots.length?`<div class="ingredient-list">${r.slots.map(p=>beeLabel(state.board[p]?.name,address(p))).join("")}</div>`:""}`;
+}
+function planGrid(accepted){
+  const counts=plannedCounts();
+  const tasks=accepted.filter(r=>{
+    if(r.needs&&!r.nextSlot)return r.needs.some(x=>(counts[x.n]||0)<x.min);
+    if(r.surplus)return r.surplus.some(x=>(counts[x.n]||0)>x.max);
+    return true;
+  });
+  const covered=accepted.length-tasks.length;
+  return `${covered?`<p class="compact-note">${covered} accepted ${covered===1?"task is":"tasks are"} already covered by other changes.</p>`:""}<div class="plan-grid">${tasks.map(r=>`<article class="plan-task task-${HiveAdvisor.urgency(r.priority).key}"><div class="task-meta">${urgencyBadge(r)}<small>${r.kind}</small></div><h3>${r.title}</h3>${recDetail(r)}${r.slots.length?`<details><summary>Show affected slots</summary>${advisorHive(r.slots)}</details>`:""}</article>`).join("")}</div>`;
 }
 function renderProgression(){
   if(!advisorStarted){html("progressionView","");return;}
   const i=decisions.length,r=recommendations[i];
   if(!r){
     const accepted=recommendations.filter((_,j)=>decisions[j]);
-    html("progressionView",`<section class="card progression-card"><h2>Your progression plan</h2><p>${accepted.length} accepted · ${recommendations.length-accepted.length} skipped. Work through the accepted steps in order; these are suggestions, not automatic changes.</p>
-      ${accepted.length?`<ol class="plan-list">${accepted.map(s=>`<li><b>${s.title}</b>${recDetail(s)}</li>`).join("")}</ol>`:"<p>No recommendations accepted.</p>"}
+    html("progressionView",`<section class="card progression-card"><h2>Your progression plan</h2><p>${accepted.length} accepted · ${recommendations.length-accepted.length} skipped. Use the urgency labels to decide what to work on first. Independent tasks can be done in parallel.</p>
+      ${accepted.length?planGrid(accepted):"<p>No recommendations accepted.</p>"}
       <div class="row"><button id="undoDecision" ${i?"":"disabled"}>Back one step</button><button id="restartPlan">Review again</button></div></section>${comboAssessment()}`);
     $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
     $("restartPlan").onclick=()=>{decisions=[];renderProgression();};
     return;
   }
   html("progressionView",`<section class="card progression-card"><div class="bar"><h2>Review recommendation</h2><small>${i+1} of ${recommendations.length}</small></div><progress value="${i}" max="${recommendations.length}"></progress>
-    <div class="rec-layout"><div><span class="rec-kind">${r.kind}</span><h2>${r.title}</h2>${recDetail(r)}</div>
-    ${r.slots.length?`<div>${advisorHive(r.slots)}<div class="legend">Highlighted cells are affected or protected.</div></div>`:""}</div>
+    <div class="rec-layout"><div><div class="task-meta">${urgencyBadge(r)}<span class="rec-kind">${r.kind}</span></div><h2>${r.title}</h2>${recDetail(r)}</div>
+    ${r.slots.length?`<div>${advisorHive(r.slots)}<div class="legend">Highlighted cells are the affected slots.</div></div>`:""}</div>
     <div class="bar"><button id="undoDecision" ${i?"":"disabled"}>Back</button><div class="row"><button id="skipRec">Skip</button><button id="acceptRec" class="primary">Accept</button></div></div></section>${comboAssessment()}`);
   $("undoDecision").onclick=()=>{decisions.pop();renderProgression();};
   $("skipRec").onclick=()=>{decisions.push(false);renderProgression();};

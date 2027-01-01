@@ -49,6 +49,7 @@ assert.ok(changes.every(x=>![4,5,6].includes(x.p)));
 assert.equal(new Set(changes.map(x=>x.p)).size,changes.length);
 const needs=A.targetsFor(A.analyze(withShy),{});
 for(const [n,[min]] of Object.entries(needs))assert.ok(changes.filter(x=>x.to===n).length<=Math.max(0,min-(A.analyze(withShy).counts[n]||0)));
-assert.ok(plan.some(r=>r.rating&&r.effect));
+assert.ok(!plan.some(r=>r.kind==='Active combo'||r.kind==='Combo opportunity'));
 for(const combo of Object.values(catalog))assert.ok(['Great','Good','Keep for now','Alright','Bad','Change immediately'].includes(rate(blue,combo.id).rating));
 console.log('Combo rating and slot safety tests passed.');
+
